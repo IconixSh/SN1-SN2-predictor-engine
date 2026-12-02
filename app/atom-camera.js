@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, useMemo } from "react";
+import LookStick from "./look-stick";
+import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -20,13 +22,17 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
   const gesture = useRef(null);
   const heading = useRef(null);
   useEffect(()=>{ heading.current=null; },[eye,aim,resetKey]);
-  const [error,setError] = useState("");
+  const [software,useSoftware] = useState(false);
   const up = useMemo(()=>referenceUp(row.frames,eye,aim),[row,eye,aim]);
   useEffect(()=>{
     const container=host.current;
     let renderer;
-    try { renderer=new THREE.WebGLRenderer({antialias:true}); }
-    catch { setError("3D camera unavailable. Enable browser hardware acceleration or use the inline molecular view."); return; }
+    if(!software){
+      try { renderer=new THREE.WebGLRenderer({antialias:true}); }
+      catch { useSoftware(true); return; }
+    }else renderer=new SVGRenderer();
+    const lost=e=>{e.preventDefault();useSoftware(true);};
+    renderer.domElement.addEventListener("webglcontextlost",lost);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
     container.appendChild(renderer.domElement);
     const scene=new THREE.Scene();
@@ -47,7 +53,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     scene.add(new THREE.HemisphereLight(0xffffff,0xbac7ca,2));
     const light=new THREE.DirectionalLight(0xffffff,2);
     light.position.set(4,8,6); scene.add(light);
-    const geometry=new THREE.SphereGeometry(1,24,16);
+    const geometry=new THREE.SphereGeometry(1,software?10:24,software?8:16);
     const materials=new Map();
     const halo=new THREE.MeshBasicMaterial({color:0x78b9d6,transparent:true,opacity:.12,depthWrite:false});
     const atoms=[], halos=[];
@@ -81,9 +87,10 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       resize.disconnect(); controls.dispose(); geometry.dispose(); halo.dispose();
       materials.forEach(m=>m.dispose());
       for(const line of lines){line.geometry.dispose();line.material.dispose();}
-      renderer.dispose();renderer.domElement.remove();state.current=null;
+      renderer.domElement.removeEventListener("webglcontextlost",lost);
+      renderer.dispose?.();renderer.domElement.remove();state.current=null;
     };
-  },[row]);
+  },[row,software]);
   useEffect(()=>{
     const s=state.current;
     if(!s)return;
@@ -114,7 +121,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     }
     s.previousEye=eye;
     s.camera.zoom=zoom; s.camera.updateProjectionMatrix(); s.render();
-  },[row,t,eye,aim,zoom,clouds,contacts,up,resetKey]);
+  },[row,t,eye,aim,zoom,clouds,contacts,up,resetKey,software]);
   function turn(dx,dy){
     const s=state.current;
     if(!s || eye<0)return;
@@ -151,14 +158,14 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     const [hit]=ray.intersectObjects(s.atoms.filter(atom=>atom.visible),false);
     if(hit)onPick(s.atoms.indexOf(hit.object));
   }
-  return <div className="cameraCanvas" ref={host} tabIndex={0}
+  return <div className="cameraStage"><div className="cameraCanvas" ref={host} tabIndex={0}
     onPointerDownCapture={down} onPointerMoveCapture={move} onPointerUpCapture={upPointer}
     onPointerCancel={()=>{gesture.current=null}}
     onKeyDown={e=>{
       if(eye<0 || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
       e.preventDefault();
       turn(({ArrowLeft:-.12,ArrowRight:.12})[e.key]||0,({ArrowUp:-.12,ArrowDown:.12})[e.key]||0);
-    }} aria-label="Perspective molecular view">{error && <p role="alert">{error}</p>}</div>;
+    }} aria-label="Perspective molecular view"/>{eye>=0 && <LookStick key={eye} turn={turn}/>}</div>;
 }
 
 export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
@@ -180,5 +187,5 @@ export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
     <label>Zoom · {zoom.toFixed(1)}×<input type="range" min=".5" max="4" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
     {eye>=0 && <button onClick={()=>reset(n=>n+1)}>Face target</button>}
   </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts,resetKey}} onPick={changeEye}/>
-  <small>{eye<0?"Click an atom to enter its POV. Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Drag or use the arrow keys to look around. Click another atom to switch POV."}</small></>;
+  <small>{eye<0?"Click an atom to enter its POV. Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Hold the joystick to look around. Release it to stop. Click another atom to switch POV."}</small></>;
 }
