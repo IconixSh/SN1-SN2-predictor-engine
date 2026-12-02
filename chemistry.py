@@ -1,0 +1,214 @@
+from rdkit import Chem
+from rdkit.Chem import AllChem
+
+SOLVENTS = {
+    "Water": {"eps": 80.1, "type": "polar_protic"},
+    "Methanol": {"eps": 32.6, "type": "polar_protic"},
+    "Ethanol": {"eps": 24.6, "type": "polar_protic"},
+    "Acetone": {"eps": 20.7, "type": "polar_aprotic"},
+    "DMSO": {"eps": 47.2, "type": "polar_aprotic"},
+    "Acetonitrile": {"eps": 37.5, "type": "polar_aprotic"},
+    "Ether": {"eps": 4.33, "type": "nonpolar"},
+    "Hexane": {"eps": 1.89, "type": "nonpolar"}
+}
+
+NUCLEOPHILES = ["Ammonia", "Hydroxide", "Cyanide", "Chloride", "Bromide", "Iodide", "Methanol", "Ethanol", "Water"]
+TEMPERATURES = ["Low", "Normal", "High"]
+
+FALLBACK_NUCS = {
+    "ammonia": "N",
+    "hydroxide": "[OH-]",
+    "cyanide": "[C-]#N",
+    "chloride": "[Cl-]",
+    "bromide": "[Br-]",
+    "iodide": "[I-]",
+    "water": "O",
+    "methanol": "CO",
+    "ethanol": "CCO"
+}
+
+# ------------------ Helpers ------------------
+def best_leaving_group(mol):
+    priority = {"I": 4, "Br": 3, "Cl": 2, "F": 1}
+    lgs = [a for a in mol.GetAtoms() if a.GetSymbol() in priority]
+    if lgs: return max(lgs, key=lambda a: priority.get(a.GetSymbol(),0))
+    # alcohols
+    for atom in mol.GetAtoms():
+        if atom.GetSymbol() == "O":
+            for nbr in atom.GetNeighbors():
+                if nbr.GetSymbol() == "C" and atom.GetHybridization()==Chem.HybridizationType.SP3:
+                    if not any(b.GetBondType()==Chem.BondType.DOUBLE and b.GetOtherAtom(nbr).GetSymbol()=="O" for b in nbr.GetBonds()):
+                        return atom
+    return None
+
+def stability_score(atom):
+    deg = sum(1 for n in atom.GetNeighbors() if n.GetSymbol()=="C")
+    score = deg
+    for n in atom.GetNeighbors():
+        if n.GetIsAromatic(): score +=2
+        if any(b.GetBondType()==Chem.BondType.DOUBLE for b in n.GetBonds()): score +=1
+    return score
+
+def rearrangements(mol, idx):
+    atom = mol.GetAtomWithIdx(idx)
+    curr_score = stability_score(atom)
+    sites = [(idx, "no shift", curr_score, None)]
+    for nbr in atom.GetNeighbors():
+        if nbr.GetSymbol() != "C" or nbr.GetHybridization() != Chem.HybridizationType.SP3:
+            continue
+        donor = nbr.GetIdx()
+        score = stability_score(nbr)
+        if nbr.GetNumImplicitHs() and score > curr_score:
+            sites.append((donor, "hydride shift", score, None))
+        # Moving an alkyl group costs the donor one carbon neighbour.
+        if score - 1 > curr_score:
+            seen = set()
+            ranks = Chem.CanonicalRankAtoms(mol, breakTies=False)
+            for bond in nbr.GetBonds():
+                group = bond.GetOtherAtom(nbr)
+                if (group.GetIdx() != idx and group.GetSymbol() == "C"
+                        and bond.GetBondType() == Chem.BondType.SINGLE
+                        and not bond.IsInRing() and ranks[group.GetIdx()] not in seen):
+                    sites.append((donor, "alkyl shift", score - 1, group.GetIdx()))
+                    seen.add(ranks[group.GetIdx()])
+    return sites
+
+def products(substrate_smiles, nuc_smiles, rearr=False):
+    mol = Chem.MolFromSmiles(substrate_smiles)
+    if mol is None: return []
+    lg = best_leaving_group(mol)
+    if lg is None: return []
+    c = next((n for n in lg.GetNeighbors() if n.GetSymbol()=="C"), None)
+    if c is None: return []
+    ci, li = c.GetIdx(), lg.GetIdx()
+
+    em = Chem.EditableMol(mol)
+    em.RemoveAtom(li)
+    core = em.GetMol()
+    if li<ci: ci-=1
+    Chem.SanitizeMol(core)
+
+    nuc = Chem.MolFromSmiles(nuc_smiles)
+    if nuc is None: return []
+    attach_candidates = [a.GetIdx() for a in nuc.GetAtoms() if a.GetSymbol() in ("N","O","S")] or [0]
+    if nuc_smiles in ("C#N", "[C-]#N"):
+        attach_candidates = [next(a.GetIdx() for a in nuc.GetAtoms() if a.GetSymbol() == "C")]
+    targets = [(ci, "no shift", stability_score(c), None)]
+    if rearr: targets = rearrangements(core,ci)
+
+    out=[]
+    for target_idx, shift, score, group in targets:
+        combo = Chem.CombineMols(core,nuc)
+        em2 = Chem.EditableMol(combo)
+        if group is not None:
+            em2.RemoveBond(target_idx, group)
+            em2.AddBond(ci, group, Chem.BondType.SINGLE)
+        em2.AddBond(target_idx, core.GetNumAtoms()+attach_candidates[0], Chem.BondType.SINGLE)
+        prod = em2.GetMol()
+        if group is not None:
+            prod.SetIntProp("migratingAtom", group + int(group >= li))
+        donor = prod.GetAtomWithIdx(core.GetNumAtoms() + attach_candidates[0])
+        if donor.GetFormalCharge() < 0 or donor.GetSymbol() == "N" or (
+                donor.GetSymbol() == "O" and donor.GetDegree() >= 3):
+            donor.SetFormalCharge(donor.GetFormalCharge() + 1)
+        center = prod.GetAtomWithIdx(target_idx)
+        if rearr:
+            prod.GetAtomWithIdx(ci).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+            center.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+        else:
+            original_order = [n.GetIdx() for n in c.GetNeighbors()]
+            swaps = len(original_order) - 1 - original_order.index(li)
+            if swaps % 2 == 0:
+                center.InvertChirality()
+        try: Chem.SanitizeMol(prod)
+        except ValueError: continue
+        out.append((prod,shift,score))
+    return out or []
+
+def elimination_products(substrate_smiles):
+    mol = Chem.MolFromSmiles(substrate_smiles)
+    if mol is None: return []
+    lg = best_leaving_group(mol)
+    if lg is None: return []
+    c = next((n for n in lg.GetNeighbors() if n.GetSymbol()=="C"), None)
+    if c is None: return []
+    ci, li = c.GetIdx(), lg.GetIdx()
+    # simple beta elimination (choose first beta H)
+    beta_h = None
+    for nbr in c.GetNeighbors():
+        if nbr.GetSymbol()=="C":
+            for h in nbr.GetNeighbors():
+                if h.GetSymbol()=="H":
+                    beta_h = nbr.GetIdx()
+                    break
+        if beta_h: break
+    if not beta_h: return []
+    em = Chem.EditableMol(mol)
+    em.RemoveAtom(li)
+    core = em.GetMol()
+    if li<ci: ci-=1
+    em2 = Chem.EditableMol(core)
+    try:
+        em2.AddBond(ci,beta_h,Chem.BondType.DOUBLE)
+        prod = em2.GetMol()
+        Chem.SanitizeMol(prod)
+        return [prod]
+    except: return []
+
+# ------------------ Prediction ------------------
+def predict(smiles, solvent_name, nuc_strength, temp="Normal"):
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None: return None, None
+    lg_atom = best_leaving_group(mol)
+    if lg_atom is None: return None, mol
+
+    sol = SOLVENTS.get(solvent_name.title())
+    if not sol: return None, mol
+    eps, stype = sol["eps"], sol["type"]
+    c = next((n for n in lg_atom.GetNeighbors() if n.GetSymbol()=="C"), None)
+    if c is None: return None, mol
+    deg = sum(1 for n in c.GetNeighbors() if n.GetSymbol()=="C")
+
+    sn1 = 3 if deg==3 else 1 if deg==2 else 0
+    sn2 = 3 if deg==1 else 1 if deg==2 else 0
+    benzylic = any(n.GetIsAromatic() for n in c.GetNeighbors())
+    allylic = any(b.GetBondType()==Chem.BondType.DOUBLE for b in c.GetBonds())
+
+    if benzylic or allylic:
+        sn1 +=3
+        sn2 +=1
+
+    if eps>=50: sn1+=3
+    elif eps>=30: sn1+=2
+    elif eps>=15: sn1+=1
+    elif eps<10: sn2+=1
+
+    if stype=="polar_protic": sn1+=1
+    if stype=="polar_aprotic": sn2+=1
+
+    if nuc_strength=="strong": sn2+=2
+    elif nuc_strength=="weak": sn1+=1
+
+    tot = sn1+sn2 or 1
+
+    # Adjust for high temperature favoring elimination
+    favor_elim = (temp=="High")
+
+    return {"SN1":round(100*sn1/tot,1), "SN2":round(100*sn2/tot,1), "E1/E2": 50 if favor_elim else 0}, mol
+
+
+def model(mol):
+    if mol is None:
+        raise ValueError("Invalid structure")
+    mol = Chem.AddHs(Chem.Mol(mol))
+    settings = AllChem.ETKDGv3()
+    settings.randomSeed = 182
+    if AllChem.EmbedMolecule(mol, settings) < 0:
+        settings.useRandomCoords = True
+        if AllChem.EmbedMolecule(mol, settings) < 0:
+            raise ValueError("Conformer generation failed")
+    atoms = [a.GetSymbol() for a in mol.GetAtoms()]
+    bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
+    return atoms, mol.GetConformer().GetPositions(), bonds
+
+

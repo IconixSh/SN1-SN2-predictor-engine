@@ -1,8 +1,26 @@
 # SN1/SN2 Predictor Engine
 
-A mechanistic reaction predictor for SN1 and SN2 nucleophilic substitution 
-reactions, built in Python using RDKit and Tkinter. Developed independently 
-and published as an open-source cheminformatics tool.
+This branch runs the predictor in a Next.js web interface backed by Python and RDKit. The original Tkinter notebook is also included.
+
+## Run the web app
+
+Install Node.js 22.16 or later and activate a Python environment with RDKit and NumPy. For a new Conda environment, run:
+
+```sh
+conda create -n pathway-web -c conda-forge python=3.13 rdkit numpy
+conda activate pathway-web
+```
+
+From the repository root on this branch:
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Next.js and select **Predict reaction** to run the prefilled bromoethane example. Switch between **2D** and **3D**, select a pathway, and play or scrub the timeline. SMILES inputs work offline after installation. IUPAC names use the OPSIN service.
+
+The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an absolute interpreter path if needed. For a production build, run `npm run build` followed by `npm start` from the repository root, with the Python environment active.
 
 ## What It Does
 

@@ -1,0 +1,74 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+
+const initial = {substrate:"CCBr", nucleophile:"Hydroxide", solvent:"DMSO", strength:"strong", temperature:"Normal"};
+const options = {
+  nucleophile:["Ammonia","Hydroxide","Cyanide","Chloride","Bromide","Iodide","Methanol","Ethanol","Water"],
+  solvent:["Water","Methanol","Ethanol","Acetone","DMSO","Acetonitrile","Ether","Hexane"],
+  strength:["auto","strong","weak"], temperature:["Low","Normal","High"]
+};
+const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
+
+function Model({frame,radii,clouds,contacts}) {
+  const [angle,rotate] = useState([.55,-.2]);
+  const pointer = useRef(null);
+  const [atoms, coords, bonds, partial, near] = frame;
+  const center = [0,1,2].map(k=>coords.reduce((s,p)=>s+p[k],0)/coords.length);
+  const radius = Math.max(1,...coords.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
+  const scale = 127/radius;
+  const [yaw,pitch] = angle;
+  const points = coords.map(p=>{
+    const [x,y,z]=p.map((v,k)=>v-center[k]);
+    const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
+    return [260+scale*(x*Math.cos(yaw)+z*Math.sin(yaw)),150-scale*(y*Math.cos(pitch)-depth*Math.sin(pitch)),y*Math.sin(pitch)+depth*Math.cos(pitch)];
+  });
+  const order = atoms.map((_,i)=>i).sort((a,b)=>points[a][2]-points[b][2]);
+  const line=([a,b],i,color,width,dash)=> <line key={i} x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke={color} strokeWidth={width} strokeDasharray={dash}/>;
+  return <svg viewBox="0 0 520 300" className="space" aria-label="3D reaction model. Drag or use arrow keys to rotate." tabIndex={0}
+    onKeyDown={e=>{if(e.key.startsWith("Arrow")){e.preventDefault();rotate(([x,y])=>[x+({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0),y+({ArrowUp:-.12,ArrowDown:.12}[e.key]||0)]);}}}
+    onPointerDown={e=>{pointer.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId)}}
+    onPointerUp={()=>pointer.current=null} onLostPointerCapture={()=>pointer.current=null}
+    onPointerMove={e=>{if(pointer.current){const [x,y]=pointer.current;pointer.current=[e.clientX,e.clientY];rotate(([a,b])=>[a+(e.clientX-x)/90,b+(e.clientY-y)/90]);}}}>
+    {clouds && order.map(i=><circle key={i} cx={points[i][0]} cy={points[i][1]} r={scale*radii[i]} fill="#7ebad1" fillOpacity=".14" stroke="#88bacc" strokeOpacity=".36"/>)}
+    <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
+    <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
+    {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
+    {order.map(i=><g key={i}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
+  </svg>;
+}
+
+function Results({result}){
+  const [index,select]=useState(0), [view,setView]=useState("3D"), [t,seek]=useState(0), [playing,play]=useState(false);
+  const [clouds,setClouds]=useState(true),[contacts,setContacts]=useState(true);
+  const row=result.rows[index], frame=row?.frames[t];
+  useEffect(()=>{
+    if(!playing)return;
+    const timer=setInterval(()=>seek(v=>Math.min(100,v+1)),80);
+    return ()=>clearInterval(timer);
+  },[playing]);
+  useEffect(()=>{if(t===100)play(false)},[t]);
+  return <><div className="scores">{Object.entries(result.scores).map(([name,score])=><div key={name}><small>{name} score</small><strong>{score}%</strong></div>)}</div>
+    <p>{result.context.split("Mechanism scores:")[0]}</p>
+    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} · {r.percent}%</option>)}</select></label>
+    <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
+    {view==="2D"?<div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>:frame?<><Model frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
+    <div className="timeline"><button onClick={()=>{if(t===100)seek(0);play(!playing)}}>{playing?"Pause":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
+    <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
+    <p>{frame[5]}</p><small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<p>3D animation unavailable for this pathway. Select 2D to inspect its product.</p>}
+    <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,probability\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
+}
+
+export default function Page(){
+  const [form,setForm]=useState(initial),[result,setResult]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  async function predict(e){
+    e.preventDefault();setBusy(true);setError("");setResult(null);
+    try{const response=await fetch("/api/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});
+      const data=await response.json();if(!response.ok)throw Error(data.error||"Prediction failed.");setResult(data);
+    }catch(e){setError(e.message)}finally{setBusy(false)}
+  }
+  return <main><header><span className="mark">R<span>↗</span></span><strong>Reaction Pathway Predictor</strong></header>
+  <h1>Substitution lab</h1><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
+  {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?"Nucleophile strength":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
+  <button className="primary" disabled={busy}>{busy?"Predicting…":"Predict reaction →"}</button></form>
+  <section aria-busy={busy}><h2>Reaction analysis</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<p role="status">{busy?"Generating structures and mechanism frames…":"Choose your reaction conditions and run a prediction to explore the products."}</p>}</section></div></main>;
+}
