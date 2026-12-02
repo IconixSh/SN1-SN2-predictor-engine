@@ -15,8 +15,11 @@ function referenceUp(frames, eye, aim) {
   return axes.reduce((best,axis) => alignment(axis)<alignment(best) ? axis : best);
 }
 
-function Scene({row, t, eye, aim, zoom, clouds, contacts}) {
+function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
   const host = useRef(null), state = useRef(null);
+  const gesture = useRef(null);
+  const heading = useRef(null);
+  useEffect(()=>{ heading.current=null; },[eye,aim,resetKey]);
   const [error,setError] = useState("");
   const up = useMemo(()=>referenceUp(row.frames,eye,aim),[row,eye,aim]);
   useEffect(()=>{
@@ -104,18 +107,63 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts}) {
     s.controls.enabled=eye<0;
     if(eye>=0){
       s.camera.position.fromArray(coords[eye]); s.camera.up.copy(up);
-      s.camera.lookAt(vector(coords[aim]));
+      if(heading.current) s.camera.rotation.copy(heading.current);
+      else s.camera.lookAt(vector(coords[aim]));
     }else if(s.previousEye>=0){
       s.camera.up.set(0,1,0); s.controls.reset();
     }
     s.previousEye=eye;
     s.camera.zoom=zoom; s.camera.updateProjectionMatrix(); s.render();
-  },[row,t,eye,aim,zoom,clouds,contacts,up]);
-  return <div className="cameraCanvas" ref={host} aria-label="Perspective molecular view">{error && <p role="alert">{error}</p>}</div>;
+  },[row,t,eye,aim,zoom,clouds,contacts,up,resetKey]);
+  function turn(dx,dy){
+    const s=state.current;
+    if(!s || eye<0)return;
+    const angles=heading.current ?? new THREE.Euler().setFromQuaternion(s.camera.quaternion,"YXZ");
+    angles.y-=dx;
+    angles.x=THREE.MathUtils.clamp(angles.x-dy,-Math.PI/2,Math.PI/2);
+    heading.current=angles;
+    s.camera.rotation.copy(angles);
+    s.render();
+  }
+  function down(e){
+    if(!e.isPrimary){gesture.current=null;return;}
+    if(e.button!==0)return;
+    gesture.current={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,drag:false};
+    if(eye>=0)e.target.setPointerCapture(e.pointerId);
+  }
+  function move(e){
+    const g=gesture.current;
+    if(!g || g.id!==e.pointerId)return;
+    if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>4)g.drag=true;
+    if(!g.drag)return;
+    turn((e.clientX-g.lastX)*.006,(e.clientY-g.lastY)*.006);
+    g.lastX=e.clientX;g.lastY=e.clientY;
+  }
+  function upPointer(e){
+    const g=gesture.current;
+    gesture.current=null;
+    const s=state.current;
+    if(!s || !g || g.id!==e.pointerId || g.drag || Math.hypot(e.clientX-g.x,e.clientY-g.y)>4)return;
+    const rect=host.current.getBoundingClientRect();
+    const pointer=new THREE.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+    const ray=new THREE.Raycaster();
+    ray.setFromCamera(pointer,s.camera);
+    const [hit]=ray.intersectObjects(s.atoms.filter(atom=>atom.visible),false);
+    if(hit)onPick(s.atoms.indexOf(hit.object));
+  }
+  return <div className="cameraCanvas" ref={host} tabIndex={0}
+    onPointerDownCapture={down} onPointerMoveCapture={move} onPointerUpCapture={upPointer}
+    onPointerCancel={()=>{gesture.current=null}}
+    onKeyDown={e=>{
+      if(eye<0 || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
+      e.preventDefault();
+      turn(({ArrowLeft:-.12,ArrowRight:.12})[e.key]||0,({ArrowUp:-.12,ArrowDown:.12})[e.key]||0);
+    }} aria-label="Perspective molecular view">{error && <p role="alert">{error}</p>}</div>;
 }
 
-export default function AtomCamera({row,t,clouds,contacts}){
-  const [eye,setEye]=useState(-1), [aim,setAim]=useState(row.cameraAtoms.target);
+export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
+  const [eye,setEye]=useState(initialEye), [aim,setAim]=useState(initialEye===row.cameraAtoms.target?row.cameraAtoms.nucleophile:row.cameraAtoms.target);
+  const [resetKey,reset]=useState(0);
   const [zoom,setZoom]=useState(1);
   const atoms=row.frames[0][0];
   function label(i){
@@ -130,6 +178,7 @@ export default function AtomCamera({row,t,clouds,contacts}){
     <label>View from<select value={eye} onChange={e=>changeEye(+e.target.value)}><option value="-1">Orbit camera</option>{atoms.map((_,i)=><option key={i} value={i}>{label(i)}</option>)}</select></label>
     {eye>=0 && <label>Look toward<select value={aim} onChange={e=>setAim(+e.target.value)}>{atoms.map((_,i)=>i!==eye && <option key={i} value={i}>{label(i)}</option>)}</select></label>}
     <label>Zoom · {zoom.toFixed(1)}×<input type="range" min=".5" max="4" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
-  </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts}}/>
-  <small>{eye<0?"Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Camera follows the selected atom and faces the target throughout playback."}</small></>;
+    {eye>=0 && <button onClick={()=>reset(n=>n+1)}>Face target</button>}
+  </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts,resetKey}} onPick={changeEye}/>
+  <small>{eye<0?"Click an atom to enter its POV. Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Drag or use the arrow keys to look around. Click another atom to switch POV."}</small></>;
 }

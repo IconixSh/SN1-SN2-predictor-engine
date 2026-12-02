@@ -12,7 +12,7 @@ const options = {
 };
 const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
 
-function Model({frame,radii,clouds,contacts}) {
+function Model({frame,radii,clouds,contacts,onPick}) {
   const [angle,rotate] = useState([.55,-.2]);
   const pointer = useRef(null);
   const [atoms, coords, bonds, partial, near] = frame;
@@ -29,14 +29,22 @@ function Model({frame,radii,clouds,contacts}) {
   const line=([a,b],i,color,width,dash)=> <line key={i} x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke={color} strokeWidth={width} strokeDasharray={dash}/>;
   return <svg viewBox="0 0 520 300" className="space" aria-label="3D reaction model. Drag or use arrow keys to rotate." tabIndex={0}
     onKeyDown={e=>{if(e.key.startsWith("Arrow")){e.preventDefault();rotate(([x,y])=>[x+({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0),y+({ArrowUp:-.12,ArrowDown:.12}[e.key]||0)]);}}}
-    onPointerDown={e=>{pointer.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId)}}
-    onPointerUp={()=>pointer.current=null} onLostPointerCapture={()=>pointer.current=null}
-    onPointerMove={e=>{if(pointer.current){const [x,y]=pointer.current;pointer.current=[e.clientX,e.clientY];rotate(([a,b])=>[a+(e.clientX-x)/90,b+(e.clientY-y)/90]);}}}>
+    onPointerDown={e=>{
+      if(e.button!==0 || !e.isPrimary){pointer.current=null;return;}
+      pointer.current={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,atom:e.target.closest("[data-atom]")?.dataset.atom,drag:false};
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }}
+    onPointerUp={()=>{const g=pointer.current;pointer.current=null;if(g && !g.drag && g.atom!==undefined)onPick(Number(g.atom));}}
+    onLostPointerCapture={()=>pointer.current=null}
+    onPointerMove={e=>{const g=pointer.current;if(!g)return;
+      if(Math.hypot(e.clientX-g.startX,e.clientY-g.startY)>4)g.drag=true;
+      if(g.drag){const dx=e.clientX-g.x,dy=e.clientY-g.y;rotate(([a,b])=>[a+dx/90,b+dy/90]);g.x=e.clientX;g.y=e.clientY;}
+    }}>
     {clouds && order.map(i=><circle key={i} cx={points[i][0]} cy={points[i][1]} r={scale*radii[i]} fill="#7ebad1" fillOpacity=".14" stroke="#88bacc" strokeOpacity=".36"/>)}
     <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
     <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
     {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
-    {order.map(i=><g key={i}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
+    {order.map(i=><g key={i} data-atom={i} style={{cursor:"pointer"}}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
   </svg>;
 }
 
@@ -52,7 +60,9 @@ function Results({result}){
   useEffect(()=>{if(t===100)play(false)},[t]);
   const dialog = useRef(null);
   const [immersive,setImmersive] = useState(false);
-  function openCamera(){
+  const [initialEye,setInitialEye]=useState(-1);
+  function openCamera(atom=-1){
+    setInitialEye(atom);
     const panel=dialog.current;
     panel.showModal();
     setImmersive(true);
@@ -89,13 +99,13 @@ function Results({result}){
     <p>{result.context.split("Mechanism scores:")[0]}</p>
     {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} · {r.percent}%</option>)}</select></label>
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
-    {view==="2D"?<div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>:frame?<><Model frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
+    {view==="2D"?<div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>:frame?<><Model onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
     {controls}
-    <button onClick={openCamera}>Explore fullscreen</button>
+    <button onClick={()=>openCamera()}>Explore fullscreen</button>
     <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
       {immersive && <div className="cinemaLayout">
         <div className="toolbar"><h2>{row.path}</h2><button onClick={closeCamera}>Exit fullscreen</button></div>
-        <AtomCamera row={row} t={t} clouds={clouds} contacts={contacts}/>
+        <AtomCamera initialEye={initialEye} row={row} t={t} clouds={clouds} contacts={contacts}/>
         {controls}<p>{frame[5]}</p>
       </div>}
     </dialog>
