@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
+import dynamic from "next/dynamic";
+const AtomCamera = dynamic(() => import("./atom-camera"), {ssr:false});
+
 const initial = {substrate:"CCBr", nucleophile:"Hydroxide", solvent:"DMSO", strength:"strong", temperature:"Normal"};
 const options = {
   nucleophile:["Ammonia","Hydroxide","Cyanide","Chloride","Bromide","Iodide","Methanol","Ethanol","Water"],
@@ -47,13 +50,55 @@ function Results({result}){
     return ()=>clearInterval(timer);
   },[playing]);
   useEffect(()=>{if(t===100)play(false)},[t]);
+  const dialog = useRef(null);
+  const [immersive,setImmersive] = useState(false);
+  function openCamera(){
+    const panel=dialog.current;
+    panel.showModal();
+    setImmersive(true);
+    // Dialogs cannot themselves be fullscreen elements. Put the document
+    // into fullscreen, then raise the modal above the fullscreen layer.
+    document.documentElement.requestFullscreen?.().then(()=>{
+      if(panel.open){panel.close();panel.showModal();}
+      else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    }).catch(()=>{});
+  }
+  function closeCamera(){
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    dialog.current?.close();
+    setImmersive(false);
+    play(false);
+  }
+  useEffect(()=>{
+    const panel=dialog.current;
+    if(!immersive || !panel)return;
+    const onFullscreen=()=>{if(!document.fullscreenElement)closeCamera()};
+    document.addEventListener("fullscreenchange",onFullscreen);
+    return ()=>document.removeEventListener("fullscreenchange",onFullscreen);
+  },[immersive]);
+  function togglePlayback(){
+    if(!immersive)openCamera();
+    if(t===100)seek(0);
+    play(!playing);
+  }
+  const controls = <>
+    <div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
+    <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
+  </>;
   return <><div className="scores">{Object.entries(result.scores).map(([name,score])=><div key={name}><small>{name} score</small><strong>{score}%</strong></div>)}</div>
     <p>{result.context.split("Mechanism scores:")[0]}</p>
     {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} · {r.percent}%</option>)}</select></label>
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
     {view==="2D"?<div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>:frame?<><Model frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
-    <div className="timeline"><button onClick={()=>{if(t===100)seek(0);play(!playing)}}>{playing?"Pause":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
-    <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
+    {controls}
+    <button onClick={openCamera}>Explore fullscreen</button>
+    <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
+      {immersive && <div className="cinemaLayout">
+        <div className="toolbar"><h2>{row.path}</h2><button onClick={closeCamera}>Exit fullscreen</button></div>
+        <AtomCamera row={row} t={t} clouds={clouds} contacts={contacts}/>
+        {controls}<p>{frame[5]}</p>
+      </div>}
+    </dialog>
     <p>{frame[5]}</p><small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<p>3D animation unavailable for this pathway. Select 2D to inspect its product.</p>}
     <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,probability\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
 }

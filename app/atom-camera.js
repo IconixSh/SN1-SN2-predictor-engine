@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState, useMemo } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const colors = {C:0x405164,H:0xcad4dc,O:0xcf4441,N:0x467fc7,Cl:0x50944b,Br:0x985037,I:0x8265ad,F:0x50944b};
+const vector = p => new THREE.Vector3(...p);
+
+// Choose a single up reference that stays away from the sightline throughout
+// this atom pair's trajectory. Seeking to a frame gives the same camera pose.
+function referenceUp(frames, eye, aim) {
+  if (eye < 0) return new THREE.Vector3(0,1,0);
+  const directions = frames.map(f => vector(f[1][aim]).sub(vector(f[1][eye])).normalize());
+  const axes = [[0,1,0],[0,0,1],[1,0,0]].map(vector);
+  const alignment = axis => Math.max(...directions.map(d => Math.abs(d.dot(axis))));
+  return axes.reduce((best,axis) => alignment(axis)<alignment(best) ? axis : best);
+}
+
+function Scene({row, t, eye, aim, zoom, clouds, contacts}) {
+  const host = useRef(null), state = useRef(null);
+  const [error,setError] = useState("");
+  const up = useMemo(()=>referenceUp(row.frames,eye,aim),[row,eye,aim]);
+  useEffect(()=>{
+    const container=host.current;
+    let renderer;
+    try { renderer=new THREE.WebGLRenderer({antialias:true}); }
+    catch { setError("3D camera unavailable. Enable browser hardware acceleration or use the inline molecular view."); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+    container.appendChild(renderer.domElement);
+    const scene=new THREE.Scene();
+    scene.background=new THREE.Color(0xf2f7f5);
+    const camera=new THREE.PerspectiveCamera(52,1,.025,1000);
+    const controls=new OrbitControls(camera,renderer.domElement);
+    const bounds=new THREE.Box3();
+    for(const frame of row.frames) for(const point of frame[1]) bounds.expandByPoint(vector(point));
+    const sphere=bounds.getBoundingSphere(new THREE.Sphere());
+    const home=sphere.center;
+    const distance=(sphere.radius+1.6)*2.8;
+    camera.position.copy(home).addScaledVector(vector([.5,.25,1]).normalize(),distance);
+    controls.target.copy(home);
+    controls.minDistance=.3;
+    controls.maxDistance=distance*8;
+    controls.update();
+    controls.saveState();
+    scene.add(new THREE.HemisphereLight(0xffffff,0xbac7ca,2));
+    const light=new THREE.DirectionalLight(0xffffff,2);
+    light.position.set(4,8,6); scene.add(light);
+    const geometry=new THREE.SphereGeometry(1,24,16);
+    const materials=new Map();
+    const halo=new THREE.MeshBasicMaterial({color:0x78b9d6,transparent:true,opacity:.12,depthWrite:false});
+    const atoms=[], halos=[];
+    for(const [i,label] of row.frames[0][0].entries()){
+      const symbol=label.replace(/[+-]/g,"");
+      if(!materials.has(symbol)) materials.set(symbol,new THREE.MeshStandardMaterial({color:colors[symbol]??0x888888}));
+      const atom=new THREE.Mesh(geometry,materials.get(symbol));
+      atom.scale.setScalar(symbol==="H"?.19:.31);
+      const cloud=new THREE.Mesh(geometry,halo);
+      cloud.scale.setScalar(row.radii[i]);
+      atoms.push(atom);halos.push(cloud);scene.add(atom,cloud);
+    }
+    function segments(color,dashed){
+      const material=dashed ? new THREE.LineDashedMaterial({color,dashSize:.1,gapSize:.06}) : new THREE.LineBasicMaterial({color});
+      const line=new THREE.LineSegments(new THREE.BufferGeometry(),material);
+      scene.add(line);
+      return line;
+    }
+    const lines=[segments(0x475961,false),segments(0xaa681a,true),segments(0xcb3641,true)];
+    const render=()=>renderer.render(scene,camera);
+    controls.addEventListener("change",render);
+    const resize=new ResizeObserver(()=>{
+      const {width,height}=container.getBoundingClientRect();
+      if(!width||!height)return;
+      camera.aspect=width/height; camera.updateProjectionMatrix();
+      renderer.setSize(width,height,false); render();
+    });
+    resize.observe(container);
+    state.current={camera,controls,atoms,halos,lines,render,previousEye:-1};
+    return ()=>{
+      resize.disconnect(); controls.dispose(); geometry.dispose(); halo.dispose();
+      materials.forEach(m=>m.dispose());
+      for(const line of lines){line.geometry.dispose();line.material.dispose();}
+      renderer.dispose();renderer.domElement.remove();state.current=null;
+    };
+  },[row]);
+  useEffect(()=>{
+    const s=state.current;
+    if(!s)return;
+    const [,coords,bonds,partial,near]=row.frames[t];
+    coords.forEach((p,i)=>{
+      s.atoms[i].position.fromArray(p); s.halos[i].position.fromArray(p);
+      s.atoms[i].visible=i!==eye; s.halos[i].visible=clouds&&i!==eye;
+    });
+    [bonds,partial,contacts?near:[]].forEach((edges,index)=>{
+      const vertices=[];
+      for(const [a,b] of edges){
+        if(a===eye||b===eye)continue;
+        vertices.push(...coords[a],...coords[b]);
+      }
+      const line=s.lines[index];
+      line.geometry.dispose();
+      line.geometry=new THREE.BufferGeometry();
+      line.geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+      if(index)line.computeLineDistances();
+    });
+    s.controls.enabled=eye<0;
+    if(eye>=0){
+      s.camera.position.fromArray(coords[eye]); s.camera.up.copy(up);
+      s.camera.lookAt(vector(coords[aim]));
+    }else if(s.previousEye>=0){
+      s.camera.up.set(0,1,0); s.controls.reset();
+    }
+    s.previousEye=eye;
+    s.camera.zoom=zoom; s.camera.updateProjectionMatrix(); s.render();
+  },[row,t,eye,aim,zoom,clouds,contacts,up]);
+  return <div className="cameraCanvas" ref={host} aria-label="Perspective molecular view">{error && <p role="alert">{error}</p>}</div>;
+}
+
+export default function AtomCamera({row,t,clouds,contacts}){
+  const [eye,setEye]=useState(-1), [aim,setAim]=useState(row.cameraAtoms.target);
+  const [zoom,setZoom]=useState(1);
+  const atoms=row.frames[0][0];
+  function label(i){
+    const roles=Object.entries(row.cameraAtoms).filter(([,n])=>n===i).map(([role])=>role);
+    return atoms[i]+" "+(i+1)+(roles.length?" · "+roles.join(", "):"");
+  }
+  function changeEye(i){
+    if(i===aim)setAim(i===row.cameraAtoms.target?row.cameraAtoms.nucleophile:row.cameraAtoms.target);
+    setEye(i);
+  }
+  return <><div className="cameraTools">
+    <label>View from<select value={eye} onChange={e=>changeEye(+e.target.value)}><option value="-1">Orbit camera</option>{atoms.map((_,i)=><option key={i} value={i}>{label(i)}</option>)}</select></label>
+    {eye>=0 && <label>Look toward<select value={aim} onChange={e=>setAim(+e.target.value)}>{atoms.map((_,i)=>i!==eye && <option key={i} value={i}>{label(i)}</option>)}</select></label>}
+    <label>Zoom · {zoom.toFixed(1)}×<input type="range" min=".5" max="4" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
+  </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts}}/>
+  <small>{eye<0?"Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Camera follows the selected atom and faces the target throughout playback."}</small></>;
+}

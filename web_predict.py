@@ -68,6 +68,10 @@ def calculate(data):
             try:
                 track = Trajectory(mol, Chem.MolFromSmiles(nuc_smiles), product,
                                    best_leaving_group(mol).GetIdx(), path, model)
+                row["cameraAtoms"] = {"nucleophile": track.donor, "target": track.target,
+                                     "leaving group": track.leaving, "reaction center": track.center}
+                if track.group is not None:
+                    row["cameraAtoms"]["migrating atom"] = track.group
                 row["radii"] = track.radii.tolist()
                 for i in range(101):
                     atoms, xyz, bonds, partial, contacts, note = track.frame(i/100)
