@@ -162,7 +162,7 @@ def predict(smiles, solvent_name, nuc_strength, temp="Normal"):
     lg_atom = best_leaving_group(mol)
     if lg_atom is None: return None, mol
 
-    sol = SOLVENTS.get(solvent_name.title())
+    sol = SOLVENTS.get(solvent_name)
     if not sol: return None, mol
     eps, stype = sol["eps"], sol["type"]
     c = next((n for n in lg_atom.GetNeighbors() if n.GetSymbol()=="C"), None)
@@ -210,5 +210,3 @@ def model(mol):
     atoms = [a.GetSymbol() for a in mol.GetAtoms()]
     bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
     return atoms, mol.GetConformer().GetPositions(), bonds
-
-

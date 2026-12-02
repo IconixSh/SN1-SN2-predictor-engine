@@ -48,7 +48,7 @@ def calculate(data):
 
     total = sum(w for _,_,w in weights) or 1
     weights.sort(key=lambda row: -row[2])
-    solvent_type = SOLVENTS[solvent.title()]["type"]
+    solvent_type = SOLVENTS[solvent]["type"]
     solvent_reason = {
         "polar_protic": "can stabilize the ions formed during SN1",
         "polar_aprotic": "can leave anionic nucleophiles more available for SN2",
