@@ -127,11 +127,17 @@ export default function Page(){
       const data=await response.json();if(!response.ok)throw Error(data.error||"Prediction failed.");setResult(data);
     }catch(e){setError(e.message)}finally{setBusy(false)}
   }
-  return <main><header><span className="mark">R<span>↗</span></span><strong>Reaction Pathway Predictor</strong></header>
-  <h1>Substitution lab</h1><nav className="workModes">{["Predictor","Molecule builder"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav>
+  const bromoethane=["ccbr","bromoethane"].includes(form.substrate.trim().toLowerCase());
+  return <main><header className="masthead"><strong>Reaction Pathway Predictor</strong>
+    <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
+  <h1>{mode==="Predictor"?"Reaction notebook":"Molecule builder"}</h1>
   <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
   <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2"].map(v=><option key={v}>{v}</option>)}</select></label>
   {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?"Nucleophile strength":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
   <button className="primary" disabled={busy}>{busy?"Predicting…":"Predict reaction →"}</button></form>
-  <section aria-busy={busy}><h2>Reaction analysis</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<p role="status">{busy?"Generating structures and mechanism frames…":"Choose your reaction conditions and run a prediction to explore the products."}</p>}</section></div></div></main>;
+  <section className="analysis" aria-busy={busy}><h2>{result?"Reaction analysis":"Reaction scheme"}</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<><div className="scheme">
+      <figure>{bromoethane?<img src="/bromoethane.svg" alt="Bromoethane bond-line structure"/>:<code>{form.substrate||"—"}</code>}<figcaption>{bromoethane?"Bromoethane":"Substrate"}</figcaption></figure>
+      <div className="reactionArrow"><span>{form.nucleophile}</span><i aria-hidden="true"/><small>{form.solvent}</small></div>
+      <span className="pendingProduct">Product</span></div>
+      <p role="status" className="schemeNote">{busy?"Generating structures and mechanism frames…":"Run the prediction to see products and explore the attack in 3D."}</p></>}</section></div></div></main>;
 }

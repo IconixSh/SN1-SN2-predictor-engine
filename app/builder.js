@@ -41,14 +41,14 @@ export default function Builder({useMolecule}){
     }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
   }
   const atomOptions=mol?.atoms.map((a,i)=><option key={i} value={i}>{a.symbol} {i+1}</option>);
-  return <section className="builder"><h2>Molecule builder</h2>
+  return <section className="builder"><h2>Structure</h2>
     <p>Select an atom in the drawing, then attach an element or functional group. Hydrogens fill unused valences automatically.</p>
-    {mol && <svg viewBox="0 0 540 270" className="structure" aria-label="Editable molecular structure">
+    <div className="builderLayout"><div className="drawingArea">{mol && <svg viewBox="0 0 540 270" className="structure" aria-label="Editable molecular structure">
       <image href={mol.image} width="540" height="270"/>
       {mol.atoms.map(({x,y,symbol},i)=><g key={i} onClick={()=>select(i)} style={{cursor:"pointer"}}>
         <title>{symbol} {i+1}</title><circle cx={x} cy={y} r="14" fill={anchor===i?"#74ac8a40":"transparent"} stroke={anchor===i?"#236444":"none"}/>
         <text x={x+10} y={y-10} fontSize="11" fill="#24634d">{i+1}</text>
-      </g>)}</svg>}
+      </g>)}</svg>}</div><div className="builderControls">
     <fieldset disabled={busy||!mol}><div className="editorFields">
       <label>Attachment site<select value={anchor} onChange={e=>select(+e.target.value)}>{atomOptions}</select></label>
       <label>Atom or group<select value={item} onChange={e=>setItem(e.target.value)}>
@@ -66,5 +66,5 @@ export default function Builder({useMolecule}){
       <label>Reaction<select value={reaction} onChange={e=>setReaction(e.target.value)}>
         <option>Compare pathways</option><option>SN1</option><option>SN2</option></select></label>
       <button className="primary" disabled={busy} onClick={()=>useMolecule(mol.smiles,reaction)}>Use molecule in reaction conditions</button></>}
-  </section>;
+  </div></div></section>;
 }
