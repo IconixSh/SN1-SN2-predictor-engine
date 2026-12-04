@@ -47,6 +47,9 @@ def calculate(data):
         for p in elim_prods: weights.append((p,"E1/E2",pred["E1/E2"]))
 
     total = sum(w for _,_,w in weights) or 1
+    reaction = data.get("reaction", "Compare pathways")
+    if reaction in ("SN1", "SN2"):
+        weights = [row for row in weights if row[1].startswith(reaction)]
     weights.sort(key=lambda row: -row[2])
     solvent_type = SOLVENTS[solvent]["type"]
     solvent_reason = {

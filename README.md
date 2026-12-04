@@ -22,6 +22,12 @@ Open the local URL printed by Next.js and select **Predict reaction** to run the
 
 The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an absolute interpreter path if needed. For a production build, run `npm run build` followed by `npm start` from the repository root, with the Python environment active.
 
+## Build a substrate
+
+Open **Molecule builder**. Start with the carbon atom, select an attachment site in the drawing, choose an element or group and a bond order, then click **Attach**. **Close a ring** connects two existing atoms. **Undo** reverses the last accepted edit. RDKit checks each attachment before the drawing changes.
+
+The editor shows the canonical SMILES and looks up the IUPAC name. A small set of common names works offline. Other names require PubChem or NCI's Chemical Identifier Resolver and may be unavailable for a valid structure. Choose SN1, SN2, or the pathway comparison, then use the molecule in the reaction conditions form.
+
 ## What It Does
 
 Given a substrate molecule, this tool predicts whether an SN1 or SN2 reaction 

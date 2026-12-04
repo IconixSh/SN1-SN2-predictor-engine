@@ -1,0 +1,113 @@
+import base64
+import json
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import urlopen
+
+from rdkit import Chem
+from rdkit.Chem.Draw import rdMolDraw2D
+
+ELEMENTS = {"C", "N", "O", "S", "P", "F", "Cl", "Br", "I"}
+GROUPS = {"Methyl": "C", "Ethyl": "CC", "Hydroxyl": "O", "Amino": "N",
+          "Carboxyl": "C(=O)O", "Formyl": "C=O", "Cyano": "C#N",
+          "Methoxy": "OC", "Phenyl": "c1ccccc1", "Thiol": "S"}
+BONDS = {1: Chem.BondType.SINGLE, 2: Chem.BondType.DOUBLE, 3: Chem.BondType.TRIPLE}
+COMMON_NAMES = {"C": "methane", "CC": "ethane", "CCC": "propane", "CCCC": "butane",
+                "CO": "methanol", "CCO": "ethanol", "CCBr": "bromoethane",
+                "CBr": "bromomethane", "CCCl": "chloroethane", "CC(=O)O": "acetic acid",
+                "c1ccccc1": "benzene"}
+
+
+def name_for(smiles):
+    if smiles in COMMON_NAMES:
+        return COMMON_NAMES[smiles]
+    encoded = quote(smiles, safe="")
+    services = [
+        ("https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/" + encoded +
+         "/property/IUPACName/JSON", True),
+        ("https://cactus.nci.nih.gov/chemical/structure/" + encoded + "/iupac_name", False),
+    ]
+    for url, pubchem in services:
+        try:
+            with urlopen(url, timeout=5) as response:
+                name = (json.load(response)["PropertyTable"]["Properties"][0]["IUPACName"]
+                        if pubchem else response.read(1024).decode().strip())
+                if name and "<" not in name:
+                    return name
+        except (HTTPError, URLError, TimeoutError, KeyError, IndexError, ValueError):
+            continue
+    return None
+
+
+def atom_index(value, mol):
+    if type(value) is not int or not 0 <= value < mol.GetNumAtoms():
+        raise ValueError("Select an atom in the current structure.")
+    return value
+
+
+def edit(actions):
+    if not isinstance(actions, list) or len(actions) > 80:
+        raise ValueError("This editor supports up to 80 edits.")
+    mol = Chem.MolFromSmiles("C")
+    selected = 0
+    for action in actions:
+        anchor = atom_index(action["anchor"], mol)
+        order = action["order"]
+        if type(order) is not int or order not in BONDS:
+            raise ValueError("Choose a single, double or triple bond.")
+        if "other" in action:
+            selected = atom_index(action["other"], mol)
+            if anchor == selected or mol.GetBondBetweenAtoms(anchor, selected):
+                raise ValueError("Choose two distinct atoms that are not already bonded.")
+            graph = Chem.RWMol(mol)
+        else:
+            item = action["item"]
+            fragment = item if item in ELEMENTS else GROUPS.get(item)
+            if not fragment:
+                raise ValueError("Choose an available element or group.")
+            selected = mol.GetNumAtoms()
+            graph = Chem.RWMol(Chem.CombineMols(mol, Chem.MolFromSmiles(fragment)))
+        if graph.GetNumAtoms() > 80:
+            raise ValueError("The predictor supports up to 80 heavy atoms.")
+        graph.AddBond(anchor, selected, BONDS[order])
+        try:
+            Chem.SanitizeMol(graph)
+        except Chem.AtomValenceException as exc:
+            bad = next((p for p in Chem.DetectChemistryProblems(graph)
+                        if p.GetType() == "AtomValenceException"), None)
+            if bad:
+                i = bad.GetAtomIdx()
+                symbol = graph.GetAtomWithIdx(i).GetSymbol()
+                raise ValueError(f"Atom {i+1} ({symbol}) would exceed its allowed valence. "
+                                 "Choose another attachment site or a lower bond order.") from exc
+            raise ValueError("This bond exceeds the allowed valence.") from exc
+        except ValueError as exc:
+            raise ValueError("This attachment is incompatible with the ring or bond arrangement.") from exc
+        mol = graph.GetMol()
+    return mol, selected
+
+
+def build(data):
+    mol, selected = edit(data["actions"])
+    smiles = Chem.MolToSmiles(mol)
+    if data.get("lookup"):
+        return {"name": name_for(smiles)}
+    drawer = rdMolDraw2D.MolDraw2DSVG(540, 270)
+    drawer.DrawMolecule(mol)
+    atoms = []
+    for atom in mol.GetAtoms():
+        i = atom.GetIdx()
+        point = drawer.GetDrawCoords(i)
+        atoms.append(dict(symbol=atom.GetSymbol(), x=point.x, y=point.y))
+    drawer.FinishDrawing()
+    svg = base64.b64encode(drawer.GetDrawingText().encode()).decode()
+    return dict(smiles=smiles, selected=selected, atoms=atoms,
+                image="data:image/svg+xml;base64," + svg)
+
+
+if __name__ == "__main__":
+    import sys
+    try:
+        print(json.dumps(build(json.load(sys.stdin))))
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(json.dumps({"error": str(exc)}))

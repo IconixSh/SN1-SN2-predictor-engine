@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
+import Builder from "./builder";
 import dynamic from "next/dynamic";
 const AtomCamera = dynamic(() => import("./atom-camera"), {ssr:false});
 
@@ -116,6 +117,10 @@ function Results({result}){
 
 export default function Page(){
   const [form,setForm]=useState(initial),[result,setResult]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [mode,setMode]=useState("Predictor");
+  function fromBuilder(substrate,reaction){
+    setForm({...form,substrate,reaction}); setError("");setResult(null);setMode("Predictor");
+  }
   async function predict(e){
     e.preventDefault();setBusy(true);setError("");setResult(null);
     try{const response=await fetch("/api/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)});
@@ -123,8 +128,10 @@ export default function Page(){
     }catch(e){setError(e.message)}finally{setBusy(false)}
   }
   return <main><header><span className="mark">R<span>↗</span></span><strong>Reaction Pathway Predictor</strong></header>
-  <h1>Substitution lab</h1><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
+  <h1>Substitution lab</h1><nav className="workModes">{["Predictor","Molecule builder"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav>
+  <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
+  <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2"].map(v=><option key={v}>{v}</option>)}</select></label>
   {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?"Nucleophile strength":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
   <button className="primary" disabled={busy}>{busy?"Predicting…":"Predict reaction →"}</button></form>
-  <section aria-busy={busy}><h2>Reaction analysis</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<p role="status">{busy?"Generating structures and mechanism frames…":"Choose your reaction conditions and run a prediction to explore the products."}</p>}</section></div></main>;
+  <section aria-busy={busy}><h2>Reaction analysis</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<p role="status">{busy?"Generating structures and mechanism frames…":"Choose your reaction conditions and run a prediction to explore the products."}</p>}</section></div></div></main>;
 }

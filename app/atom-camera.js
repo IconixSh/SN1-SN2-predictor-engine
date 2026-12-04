@@ -73,6 +73,13 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       return line;
     }
     const lines=[segments(0x475961,false),segments(0xaa681a,true),segments(0xcb3641,true)];
+    // A centerline through the camera projects to a point. Hollow tubes
+    // give incident bonds visible width while leaving the sightline open.
+    const incident=new THREE.Group();
+    const tube=new THREE.CylinderGeometry(.045,.045,1,10,1,true);
+    const solid=new THREE.MeshBasicMaterial({color:0x475961,side:THREE.DoubleSide});
+    const forming=new THREE.MeshBasicMaterial({color:0xaa681a,side:THREE.DoubleSide});
+    scene.add(incident);
     const render=()=>renderer.render(scene,camera);
     controls.addEventListener("change",render);
     const resize=new ResizeObserver(()=>{
@@ -82,9 +89,10 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       renderer.setSize(width,height,false); render();
     });
     resize.observe(container);
-    state.current={camera,controls,atoms,halos,lines,render,previousEye:-1};
+    state.current={camera,controls,atoms,halos,lines,incident,tube,solid,forming,render,previousEye:-1};
     return ()=>{
       resize.disconnect(); controls.dispose(); geometry.dispose(); halo.dispose();
+      tube.dispose();solid.dispose();forming.dispose();
       materials.forEach(m=>m.dispose());
       for(const line of lines){line.geometry.dispose();line.material.dispose();}
       renderer.domElement.removeEventListener("webglcontextlost",lost);
@@ -99,10 +107,26 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       s.atoms[i].position.fromArray(p); s.halos[i].position.fromArray(p);
       s.atoms[i].visible=i!==eye; s.halos[i].visible=clouds&&i!==eye;
     });
+    s.incident.clear();
     [bonds,partial,contacts?near:[]].forEach((edges,index)=>{
       const vertices=[];
       for(const [a,b] of edges){
-        if(a===eye||b===eye)continue;
+        if((a===eye||b===eye) && index<2){
+          const start=vector(coords[eye]);
+          const axis=vector(coords[a===eye?b:a]).sub(start);
+          const length=axis.length();
+          axis.normalize();
+          const step=index===0?length:.19;
+          for(let d=.40;d<length;d+=step){
+            const span=Math.min(length-d,index===0?length:.11);
+            const mesh=new THREE.Mesh(s.tube,index===0?s.solid:s.forming);
+            mesh.scale.y=span;
+            mesh.position.copy(start).addScaledVector(axis,d+span/2);
+            mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
+            s.incident.add(mesh);
+          }
+          continue;
+        }
         vertices.push(...coords[a],...coords[b]);
       }
       const line=s.lines[index];
