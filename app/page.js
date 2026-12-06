@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 const AtomCamera = dynamic(() => import("./atom-camera"), {ssr:false});
 
-const initial = {substrate:"CCBr", nucleophile:"Hydroxide", solvent:"DMSO", strength:"strong", temperature:"Normal"};
+const initial = {mechanism:"Automatic",substrate:"CCBr", nucleophile:"Hydroxide", solvent:"DMSO", strength:"strong", temperature:"Normal"};
 const options = {
+  mechanism:["Automatic","E1","E2"],
   nucleophile:["Ammonia","Hydroxide","Cyanide","Chloride","Bromide","Iodide","Methanol","Ethanol","Water"],
   solvent:["Water","Methanol","Ethanol","Acetone","DMSO","Acetonitrile","Ether","Hexane"],
   strength:["auto","strong","weak"], temperature:["Low","Normal","High"]
@@ -43,6 +44,12 @@ function Model({frame,radii,clouds,contacts,onPick}) {
     {clouds && order.map(i=><circle key={i} cx={points[i][0]} cy={points[i][1]} r={scale*radii[i]} fill="#7ebad1" fillOpacity=".14" stroke="#88bacc" strokeOpacity=".36"/>)}
     <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
     <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
+    {(frame[6]||[]).map(([a,b,order])=>{
+      const [x,y]=points[a], [u,v]=points[b], len=Math.hypot(u-x,v-y)||1;
+      const dx=(y-v)*5/len, dy=(u-x)*5/len;
+      return <line key={a+"-"+b} x1={x+dx} y1={y+dy} x2={u+dx} y2={v+dy}
+        stroke="#527179" strokeWidth={2.4} opacity={order} strokeDasharray={order<.999?"4 3":undefined}/>;
+    })}
     {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
     {order.map(i=><g key={i} data-atom={i} style={{cursor:"pointer"}}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
   </svg>;
@@ -98,7 +105,7 @@ function Results({result}){
   </>;
   return <><div className="scores">{Object.entries(result.scores).map(([name,score])=><div key={name}><small>{name} score</small><strong>{score}%</strong></div>)}</div>
     <p>{result.context.split("Mechanism scores:")[0]}</p>
-    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} · {r.percent}%</option>)}</select></label>
+    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path}{r.path.startsWith("E")?" → "+r.smiles:""}{r.percent==null?"":" · "+r.percent+"%"}</option>)}</select></label>
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
     {view==="2D"?structures:frame?<><Model onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
     {controls}
@@ -110,7 +117,7 @@ function Results({result}){
         {controls}<p>{frame[5]}</p>
       </div>}
     </dialog>
-    <p>{frame[5]}</p><small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>3D coordinates are unavailable for this pathway. Its reactant and product are shown in 2D.</p></>}
+    <p>{frame[5]}</p><small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>{row.geometryNote || "3D coordinates are unavailable for this pathway."} Its reactant and product are shown in 2D.</p></>}
     <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,probability\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
 }
 
@@ -124,7 +131,7 @@ export default function Page(){
   }
   return <main><header><span className="mark">R<span>↗</span></span><strong>Reaction Pathway Predictor</strong></header>
   <h1>Substitution lab</h1><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
-  {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?"Nucleophile strength":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
+  {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?(form.mechanism==="Automatic"?"Nucleophile strength":"Base strength"):key==="nucleophile"&&form.mechanism!=="Automatic"?"Base":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
   <button className="primary" disabled={busy}>{busy?"Predicting…":"Predict reaction →"}</button></form>
   <section aria-busy={busy}><h2>Reaction analysis</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<p role="status">{busy?"Generating structures and mechanism frames…":"Choose your reaction conditions and run a prediction to explore the products."}</p>}</section></div></main>;
 }

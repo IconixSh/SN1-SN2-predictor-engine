@@ -126,34 +126,34 @@ def products(substrate_smiles, nuc_smiles, rearr=False):
     return out or []
 
 def elimination_products(substrate_smiles):
+    """Enumerate distinct alkene connectivities and retain their reactant atom indices."""
     mol = Chem.MolFromSmiles(substrate_smiles)
-    if mol is None: return []
+    if mol is None:
+        return []
     lg = best_leaving_group(mol)
-    if lg is None: return []
-    c = next((n for n in lg.GetNeighbors() if n.GetSymbol()=="C"), None)
-    if c is None: return []
-    ci, li = c.GetIdx(), lg.GetIdx()
-    # simple beta elimination (choose first beta H)
-    beta_h = None
-    for nbr in c.GetNeighbors():
-        if nbr.GetSymbol()=="C":
-            for h in nbr.GetNeighbors():
-                if h.GetSymbol()=="H":
-                    beta_h = nbr.GetIdx()
-                    break
-        if beta_h: break
-    if not beta_h: return []
-    em = Chem.EditableMol(mol)
-    em.RemoveAtom(li)
-    core = em.GetMol()
-    if li<ci: ci-=1
-    em2 = Chem.EditableMol(core)
-    try:
-        em2.AddBond(ci,beta_h,Chem.BondType.DOUBLE)
-        prod = em2.GetMol()
-        Chem.SanitizeMol(prod)
-        return [prod]
-    except: return []
+    if lg is None or lg.GetSymbol() not in ("F", "Cl", "Br", "I") or lg.GetDegree() != 1:
+        return []
+    alpha = lg.GetNeighbors()[0]
+    if alpha.GetSymbol() != "C" or alpha.GetHybridization() != Chem.HybridizationType.SP3:
+        return []
+    results = {}
+    for beta in alpha.GetNeighbors():
+        if beta.GetSymbol() != "C" or beta.GetHybridization() != Chem.HybridizationType.SP3 or not beta.GetTotalNumHs():
+            continue
+        alkene = Chem.RWMol(mol)
+        ai, bi = alpha.GetIdx(), beta.GetIdx()
+        alkene.GetBondBetweenAtoms(ai, bi).SetBondType(Chem.BondType.DOUBLE)
+        for idx in (ai, bi):
+            alkene.GetAtomWithIdx(idx).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+        beta_copy = alkene.GetAtomWithIdx(bi)
+        if beta_copy.GetNumExplicitHs():
+            beta_copy.SetNumExplicitHs(beta_copy.GetNumExplicitHs() - 1)
+        alkene.RemoveAtom(lg.GetIdx())
+        Chem.SanitizeMol(alkene)
+        alkene.SetIntProp("alpha", ai)
+        alkene.SetIntProp("beta", bi)
+        results.setdefault(Chem.MolToSmiles(alkene), alkene)
+    return list(results.values())
 
 # ------------------ Prediction ------------------
 def predict(smiles, solvent_name, nuc_strength, temp="Normal"):

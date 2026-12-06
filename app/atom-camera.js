@@ -72,7 +72,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       scene.add(line);
       return line;
     }
-    const lines=[segments(0x475961,false),segments(0xaa681a,true),segments(0xcb3641,true)];
+    const lines=[segments(0x475961,false),segments(0xaa681a,true),segments(0xcb3641,true),segments(0x527179,false)];
     const render=()=>renderer.render(scene,camera);
     controls.addEventListener("change",render);
     const resize=new ResizeObserver(()=>{
@@ -111,6 +111,17 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       line.geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
       if(index)line.computeLineDistances();
     });
+    const pi=s.lines[3], piVertices=[];
+    for(const [a,b,order] of row.frames[t][6]??[]){
+      const start=vector(coords[a]), end=vector(coords[b]);
+      const axis=end.clone().sub(start).normalize();
+      const offset=axis.clone().cross(Math.abs(axis.y)<.9?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0)).normalize().multiplyScalar(.14);
+      piVertices.push(...start.add(offset).toArray(),...end.add(offset).toArray());
+      pi.material.transparent=true;pi.material.opacity=order;
+    }
+    pi.geometry.dispose();
+    pi.geometry=new THREE.BufferGeometry();
+    pi.geometry.setAttribute("position",new THREE.Float32BufferAttribute(piVertices,3));
     s.controls.enabled=eye<0;
     if(eye>=0){
       s.camera.position.fromArray(coords[eye]); s.camera.up.copy(up);
@@ -169,7 +180,8 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
 }
 
 export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
-  const [eye,setEye]=useState(initialEye), [aim,setAim]=useState(initialEye===row.cameraAtoms.target?row.cameraAtoms.nucleophile:row.cameraAtoms.target);
+  const partner=row.cameraAtoms.base ?? row.cameraAtoms.nucleophile;
+  const [eye,setEye]=useState(initialEye), [aim,setAim]=useState(initialEye===row.cameraAtoms.target?partner:row.cameraAtoms.target);
   const [resetKey,reset]=useState(0);
   const [zoom,setZoom]=useState(1);
   const atoms=row.frames[0][0];
@@ -178,13 +190,15 @@ export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
     return atoms[i]+" "+(i+1)+(roles.length?" · "+roles.join(", "):"");
   }
   function changeEye(i){
-    if(i===aim)setAim(i===row.cameraAtoms.target?row.cameraAtoms.nucleophile:row.cameraAtoms.target);
+    if(i===aim)setAim(i===row.cameraAtoms.target?partner:row.cameraAtoms.target);
+    if(i<0)setZoom(1);
     setEye(i);
   }
   return <><div className="cameraTools">
     <label>View from<select value={eye} onChange={e=>changeEye(+e.target.value)}><option value="-1">Orbit camera</option>{atoms.map((_,i)=><option key={i} value={i}>{label(i)}</option>)}</select></label>
     {eye>=0 && <label>Look toward<select value={aim} onChange={e=>setAim(+e.target.value)}>{atoms.map((_,i)=>i!==eye && <option key={i} value={i}>{label(i)}</option>)}</select></label>}
     <label>Zoom · {zoom.toFixed(1)}×<input type="range" min=".5" max="4" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
+    {eye>=0 && <button onClick={()=>changeEye(-1)}>Exit atom POV</button>}
     {eye>=0 && <button onClick={()=>reset(n=>n+1)}>Face target</button>}
   </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts,resetKey}} onPick={changeEye}/>
   <small>{eye<0?"Click an atom to enter its POV. Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Hold the joystick to look around. Release it to stop. Click another atom to switch POV."}</small></>;

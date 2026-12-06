@@ -8,6 +8,7 @@ from rdkit.Chem.Draw import rdMolDraw2D
 from chemistry import (Chem, FALLBACK_NUCS, SOLVENTS, best_leaving_group,
                        elimination_products, model, predict, products)
 from trajectory import Trajectory
+from elimination_trajectory import EliminationTrajectory
 
 
 def drawing(mol):
@@ -36,16 +37,29 @@ def calculate(data):
     pred, mol = predict(sub_smiles, solvent, nuc_strength, temp)
     if pred is None:
         raise ValueError("No supported substitution site or solvent.")
-    sn1_prods = products(sub_smiles,nuc_smiles,rearr=True)
-    sn2_prods = products(sub_smiles,nuc_smiles,rearr=False)
-    weights=[]
-    for p,shift,sc in sn1_prods: weights.append((p,f"SN1 via {shift}",sc*pred["SN1"]))
-    for p,_,_ in sn2_prods: weights.append((p,"SN2 (direct)",pred["SN2"]))
-
-    if pred["E1/E2"]>0:
-        elim_prods = elimination_products(sub_smiles)
-        for p in elim_prods: weights.append((p,"E1/E2",pred["E1/E2"]))
-
+    mechanism = data.get("mechanism", "Automatic")
+    if mechanism not in ("Automatic", "E1", "E2"):
+        raise ValueError("Select Automatic, E1 or E2.")
+    weights = []
+    if mechanism == "Automatic":
+        for product, shift, score in products(sub_smiles,nuc_smiles,rearr=True):
+            weights.append((product,f"SN1 via {shift}",score*pred["SN1"]))
+        for product, _, _ in products(sub_smiles,nuc_smiles,rearr=False):
+            weights.append((product,"SN2 (direct)",pred["SN2"]))
+    if mechanism != "Automatic" or pred["E1/E2"] > 0:
+        alkenes = elimination_products(sub_smiles)
+        if not alkenes and mechanism != "Automatic":
+            raise ValueError("Elimination requires an alkyl halide with a hydrogen on an adjacent sp3 carbon.")
+        paths = ["E1", "E2"] if mechanism == "Automatic" else [mechanism]
+        if mechanism == "Automatic" and alkenes:
+            alpha = mol.GetAtomWithIdx(alkenes[0].GetIntProp("alpha"))
+            neighbors = [a for a in alpha.GetNeighbors() if a.GetAtomicNum() == 6]
+            stabilized = len(neighbors)>=2 or any(a.GetHybridization()==Chem.HybridizationType.SP2 for a in neighbors)
+            if not stabilized:
+                paths = ["E2"]
+        for product in alkenes:
+            for path in paths:
+                weights.append((product,path,pred["E1/E2"]/(len(paths)*len(alkenes))))
     total = sum(w for _,_,w in weights) or 1
     weights.sort(key=lambda row: -row[2])
     solvent_type = SOLVENTS[solvent]["type"]
@@ -64,21 +78,37 @@ def calculate(data):
     for product, path, weight in weights:
         row = dict(path=path, smiles=Chem.MolToSmiles(product), percent=round(100*weight/total,1),
                    image=drawing(product), frames=[])
-        if not path.startswith("E"):
-            try:
-                track = Trajectory(mol, Chem.MolFromSmiles(nuc_smiles), product,
-                                   best_leaving_group(mol).GetIdx(), path, model)
+        try:
+            leaving = best_leaving_group(mol).GetIdx()
+            reagent = Chem.MolFromSmiles(nuc_smiles)
+            if path in ("E1", "E2"):
+                track = EliminationTrajectory(mol,reagent,product,leaving,path,model)
+                row["cameraAtoms"] = track.camera_atoms
+            else:
+                track = Trajectory(mol,reagent,product,leaving,path,model)
                 row["cameraAtoms"] = {"nucleophile": track.donor, "target": track.target,
-                                     "leaving group": track.leaving, "reaction center": track.center}
+                                      "leaving group": track.leaving, "reaction center": track.center}
                 if track.group is not None:
                     row["cameraAtoms"]["migrating atom"] = track.group
-                row["radii"] = track.radii.tolist()
-                for i in range(101):
-                    atoms, xyz, bonds, partial, contacts, note = track.frame(i/100)
-                    row["frames"].append([atoms, xyz.round(3).tolist(), bonds, partial, contacts, note])
-            except (RuntimeError, ValueError, IndexError, StopIteration):
-                row["frames"] = []
+            row["radii"] = track.radii.tolist()
+            for i in range(101):
+                atoms, xyz, bonds, partial, contacts, note, *extra = track.frame(i/100)
+                row["frames"].append([atoms, xyz.round(3).tolist(), bonds, partial, contacts, note, *extra])
+        except (RuntimeError, ValueError, IndexError, StopIteration) as exc:
+            row["frames"] = []
+            if path in ("E1","E2"):
+                row["geometryNote"] = str(exc) or "Could not generate this elimination geometry."
+        if mechanism != "Automatic":
+            row["percent"] = None
         rows.append(row)
+    if mechanism == "Automatic" and any(row["path"] in ("E1","E2") for row in rows):
+        context = "High temperature enables direct elimination candidates. The combined elimination weight is shared across these candidates. " + context
+    if mechanism != "Automatic":
+        pred = {}
+        context = (f"Showing direct {mechanism} elimination products for the selected substrate. "
+                   "These schematic pathways explore alkene connectivity; stereoisomer ratios and yields are not calculated.")
+        if mechanism == "E1":
+            context += " E1 requires carbocation stabilization; simple primary carbocations are unfavorable."
     return dict(reactant=drawing(mol), scores=pred, context=context, rows=rows)
 
 

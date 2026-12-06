@@ -20,6 +20,10 @@ npm run dev
 
 Open the local URL printed by Next.js and select **Predict reaction** to run the prefilled bromoethane example. Switch between **2D** and **3D**, select a pathway, and play or scrub the timeline. SMILES inputs work offline after installation. IUPAC names use the OPSIN service.
 
+For elimination, enter 2-bromobutane (`CC(Br)CC`), select **E1** or **E2** under **Mechanism**, then predict. Select an alkene in **Predicted pathway** to inspect its bond-line product or play its animation. E1 shows ionization followed by proton removal. E2 shows concerted anti elimination. These examples cover direct beta elimination from alkyl halides. Regioisomers are listed by connectivity; the viewer does not predict their yields or resolve E/Z ratios. **Automatic** mode includes elimination candidates at high temperature.
+
+In fullscreen, click an atom to look from its position. **Exit atom POV** returns to an overview at the same timeline position. Drag to orbit, right-drag to pan, or scroll to zoom.
+
 The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an absolute interpreter path if needed. For a production build, run `npm run build` followed by `npm start` from the repository root, with the Python environment active.
 
 ## What It Does
