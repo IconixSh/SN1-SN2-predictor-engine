@@ -13,7 +13,7 @@ const options = {
 };
 const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
 
-function Model({frame,radii,clouds,contacts,onPick}) {
+function Model({frame,radii,clouds,contacts,onPick,point}) {
   const [angle,rotate] = useState([.55,-.2]);
   const pointer = useRef(null);
   const [atoms, coords, bonds, partial, near] = frame;
@@ -21,11 +21,12 @@ function Model({frame,radii,clouds,contacts,onPick}) {
   const radius = Math.max(1,...coords.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
   const scale = 127/radius;
   const [yaw,pitch] = angle;
-  const points = coords.map(p=>{
+  const project = p=>{
     const [x,y,z]=p.map((v,k)=>v-center[k]);
     const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
     return [260+scale*(x*Math.cos(yaw)+z*Math.sin(yaw)),150-scale*(y*Math.cos(pitch)-depth*Math.sin(pitch)),y*Math.sin(pitch)+depth*Math.cos(pitch)];
-  });
+  };
+  const points=coords.map(project);
   const order = atoms.map((_,i)=>i).sort((a,b)=>points[a][2]-points[b][2]);
   const line=([a,b],i,color,width,dash)=> <line key={i} x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke={color} strokeWidth={width} strokeDasharray={dash}/>;
   return <svg viewBox="0 0 520 300" className="space" aria-label="3D reaction model. Drag or use arrow keys to rotate." tabIndex={0}
@@ -45,7 +46,13 @@ function Model({frame,radii,clouds,contacts,onPick}) {
     <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
     <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
     {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
+    <defs><marker id="attack-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#08796b"/></marker></defs>
+    {point?.arrows?.map(([from,to],i)=>{
+      const a=project(from), b=project(to);
+      return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#08796b" strokeWidth="2" markerEnd="url(#attack-tip)"/>;
+    })}
     {order.map(i=><g key={i} data-atom={i} style={{cursor:"pointer"}}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
+    {point && <text x={points[point.center][0]+10} y={points[point.center][1]-10} fontWeight="bold">{point.label}</text>}
   </svg>;
 }
 
@@ -53,12 +60,17 @@ function Results({result}){
   const [index,select]=useState(0), [view,setView]=useState("3D"), [t,seek]=useState(0), [playing,play]=useState(false);
   const [clouds,setClouds]=useState(true),[contacts,setContacts]=useState(true);
   const row=result.rows[index], frame=row?.frames[t];
+  const point=row?.teachingPoints?.find(p=>p.frame===t);
   useEffect(()=>{
     if(!playing)return;
-    const timer=setInterval(()=>seek(v=>Math.min(100,v+1)),80);
-    return ()=>clearInterval(timer);
-  },[playing]);
-  useEffect(()=>{if(t===100)play(false)},[t]);
+    const next=t+1;
+    const timer=setTimeout(()=>{
+      seek(next);
+      if(next>=100 || row.teachingPoints?.some(p=>p.frame===next))play(false);
+    },80);
+    return ()=>clearTimeout(timer);
+  },[playing,t,row]);
+  const caption=point?<aside className="teachingPoint" role="status"><strong>{point.title}</strong><p>{point.text}</p></aside>:<p>{frame?.[5]}</p>;
   const dialog = useRef(null);
   const [immersive,setImmersive] = useState(false);
   const [initialEye,setInitialEye]=useState(-1);
@@ -94,24 +106,24 @@ function Results({result}){
   }
   const structures = row && <div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>;
   const controls = <>
-    <div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
+    <div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
   </>;
   return <><div className="scores">{Object.entries(result.scores).map(([name,score])=><div key={name}><small>{name} score</small><strong>{score}%</strong></div>)}</div>
     <p>{result.context.split("Mechanism scores:")[0]}</p>
     {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} · {r.percent}%</option>)}</select></label>
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
-    {view==="2D"?structures:frame?<><Model onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
+    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
     {controls}
     <button onClick={()=>openCamera()}>Explore fullscreen</button>
     <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
       {immersive && <div className="cinemaLayout">
         <div className="toolbar"><h2>{row.path}</h2><button onClick={closeCamera}>Exit fullscreen</button></div>
         <AtomCamera initialEye={initialEye} row={row} t={t} clouds={clouds} contacts={contacts}/>
-        {controls}<p>{frame[5]}</p>
+        {controls}{caption}
       </div>}
     </dialog>
-    <p>{frame[5]}</p><small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>3D coordinates are unavailable for this pathway. Its reactant and product are shown in 2D.</p></>}
+    {caption}<small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>3D coordinates are unavailable for this pathway. Its reactant and product are shown in 2D.</p></>}
     <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,probability\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
 }
 

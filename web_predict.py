@@ -75,6 +75,7 @@ def calculate(data):
                                      "leaving group": track.leaving, "reaction center": track.center}
                 if track.group is not None:
                     row["cameraAtoms"]["migrating atom"] = track.group
+                row["teachingPoints"] = track.teaching_points()
                 row["radii"] = track.radii.tolist()
                 for i in range(101):
                     atoms, xyz, bonds, partial, contacts, note = track.frame(i/100)

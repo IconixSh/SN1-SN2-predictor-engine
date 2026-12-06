@@ -61,10 +61,37 @@ class Trajectory:
     def neighbors(self, atom):
         return [b if a==atom else a for a,b in self.bonds if atom in (a,b)]
 
+    def teaching_points(self):
+        if not self.sn1:
+            return [{"frame": 50, "center": self.center, "label": "\u2021",
+                     "title": "SN2 transition state",
+                     "text": "The incoming nucleophile and departing group each have a partial bond to carbon (dashed amber). This fleeting energy maximum occurs during one concerted step as the carbon inverts."}]
+        points = []
+        stages = [(30, self.center, self.free_neighbors)]
+        if self.shift:
+            stages.append((61, self.target, [i for i in self.neighbors(self.target) if i != self.group]))
+        for frame, center, retained in stages:
+            _, coords, *_ = self.frame(frame/100)
+            arrows = []
+            if len(retained) == 3:
+                a,b,c = coords[retained]
+                normal = unit(np.cross(b-a,c-a))
+                for sign in (-1, 1):
+                    arrows.append([(coords[center]+sign*length*normal).tolist() for length in (2.5,.48)])
+            text = ("The leaving group has taken the bonding pair, leaving a positively charged carbon."
+                    if frame == 30 else "The shift has moved the positive charge to this carbon.")
+            if arrows:
+                text += " The two arrows show possible approaches to the empty p orbital from opposite faces of the planar carbocation. Their likelihoods can differ."
+            if self.shift and frame == 30:
+                text += " This pathway rearranges before capture."
+            points.append(dict(frame=frame, center=center, label="C+", arrows=arrows,
+                               title="Carbocation formed" if frame == 30 else "Rearranged carbocation", text=text))
+        return points
+
     def frame(self, t):
         pts = self.points.copy()
         c, lg, target = self.center, self.leaving, self.target
-        loss = fraction(t, .05, .30) if self.sn1 else fraction(t,.12,.89)
+        loss = fraction(t, .05, .30) if self.sn1 else fraction(t,.12,.88)
         move = fraction(t,.33,.60) if self.shift else 0
         addition = fraction(t,.64 if self.shift else .45, .95) if self.sn1 else loss
         pts[self.departing] += 3.4*self.axis*loss

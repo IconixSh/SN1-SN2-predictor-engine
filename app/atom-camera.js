@@ -80,7 +80,27 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     const solid=new THREE.MeshBasicMaterial({color:0x475961,side:THREE.DoubleSide});
     const forming=new THREE.MeshBasicMaterial({color:0xaa681a,side:THREE.DoubleSide});
     scene.add(incident);
-    const render=()=>renderer.render(scene,camera);
+    const markers=new Map();
+    for(const point of row.teachingPoints??[]){
+      const group=new THREE.Group();
+      for(const [from,to] of point.arrows??[]){
+        const direction=vector(to).sub(vector(from));
+        const length=direction.length();
+        group.add(new THREE.ArrowHelper(direction.normalize(),vector(from),length,0x08796b,.32,.21));
+      }
+      group.visible=false; scene.add(group); markers.set(point.frame,group);
+    }
+    const badge=document.createElement("span");
+    badge.className="centerBadge"; badge.hidden=true; container.appendChild(badge);
+    const render=()=>{
+      renderer.render(scene,camera);
+      const atom=atoms[Number(badge.dataset.atom)];
+      if(!atom)return;
+      const pos=atom.position.clone().project(camera);
+      badge.hidden=!atom.visible || Math.abs(pos.z)>1;
+      badge.style.left=((pos.x+1)*50)+"%";
+      badge.style.top=((1-pos.y)*50)+"%";
+    };
     controls.addEventListener("change",render);
     const resize=new ResizeObserver(()=>{
       const {width,height}=container.getBoundingClientRect();
@@ -89,8 +109,10 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       renderer.setSize(width,height,false); render();
     });
     resize.observe(container);
-    state.current={camera,controls,atoms,halos,lines,incident,tube,solid,forming,render,previousEye:-1};
+    state.current={camera,controls,atoms,halos,lines,incident,tube,solid,forming,markers,badge,render,previousEye:-1};
     return ()=>{
+      badge.remove();
+      for(const group of markers.values())for(const arrow of group.children)arrow.dispose();
       resize.disconnect(); controls.dispose(); geometry.dispose(); halo.dispose();
       tube.dispose();solid.dispose();forming.dispose();
       materials.forEach(m=>m.dispose());
@@ -107,6 +129,13 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       s.atoms[i].position.fromArray(p); s.halos[i].position.fromArray(p);
       s.atoms[i].visible=i!==eye; s.halos[i].visible=clouds&&i!==eye;
     });
+    const point=row.teachingPoints?.find(p=>p.frame===t);
+    for(const [frame,group] of s.markers)group.visible=frame===t;
+    if(point){
+      s.badge.dataset.atom=point.center; s.badge.textContent=point.label;
+    }else{
+      delete s.badge.dataset.atom; s.badge.hidden=true;
+    }
     s.incident.clear();
     [bonds,partial,contacts?near:[]].forEach((edges,index)=>{
       const vertices=[];
