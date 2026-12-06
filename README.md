@@ -72,6 +72,5 @@ predictor that bridges chemistry knowledge and software engineering.
 ## Authors
 
 - JV Shrivarshan
-- Vishal Rajesh
 
 Published February 2026
