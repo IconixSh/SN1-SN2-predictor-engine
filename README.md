@@ -20,7 +20,7 @@ npm run dev
 
 Open the local URL printed by Next.js and select **Predict reaction** to run the prefilled bromoethane example. Switch between **2D** and **3D**, select a pathway, and play or scrub the timeline. SMILES inputs work offline after installation. IUPAC names use the OPSIN service.
 
-For elimination, enter 2-bromobutane (`CC(Br)CC`), select **E1** or **E2** under **Mechanism**, then predict. Select an alkene in **Predicted pathway** to inspect its bond-line product or play its animation. E1 shows ionization followed by proton removal. E2 shows concerted anti elimination. These examples cover direct beta elimination from alkyl halides. Regioisomers are listed by connectivity; the viewer does not predict their yields or resolve E/Z ratios. **Automatic** mode includes elimination candidates at high temperature.
+For elimination, enter 2-bromobutane (`CC(Br)CC`), select **E1** or **E2** under **Reaction**, then predict. Select an alkene in **Predicted pathway** to inspect its bond-line product or play its animation. E1 shows ionization followed by proton removal. E2 shows concerted anti elimination. These examples cover direct beta elimination from alkyl halides. Regioisomers are listed by connectivity; the viewer does not predict their yields or resolve E/Z ratios. **Compare pathways** includes elimination candidates at high temperature.
 
 In fullscreen, click an atom to look from its position. **Exit atom POV** returns to an overview at the same timeline position. Drag to orbit, right-drag to pan, or scroll to zoom.
 
@@ -30,7 +30,13 @@ The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an 
 
 Open **Molecule builder**. Start with the carbon atom, select an attachment site in the drawing, choose an element or group and a bond order, then click **Attach**. **Close a ring** connects two existing atoms. **Undo** reverses the last accepted edit. RDKit checks each attachment before the drawing changes.
 
-The editor shows the canonical SMILES and looks up the IUPAC name. A small set of common names works offline. Other names require PubChem or NCI's Chemical Identifier Resolver and may be unavailable for a valid structure. Choose SN1, SN2, or the pathway comparison, then use the molecule in the reaction conditions form.
+The editor shows the canonical SMILES and looks up the IUPAC name. A small set of common names works offline. Other names require PubChem or NCI's Chemical Identifier Resolver and may be unavailable for a valid structure. Choose SN1, SN2, E1, E2, or the pathway comparison, then use the molecule in the reaction conditions form.
+
+## Interpreting and checking the results
+
+Click a mechanism percentage or the selected pathway share for its scoring explanation. The percentages distribute heuristic weight over eligible pathways. Only experiments under the specified conditions can establish actual product proportions. A product accessible by two mechanisms may require kinetic or stereochemical evidence to distinguish them.
+
+Run `python -m unittest discover` in the RDKit environment. The complex-substrate checks compare expected isomeric SMILES for benzylic substitution and inversion, cycloalkyl elimination, substituted cyclohexane epimers, allylic dienes and polyene regioisomers. For menthyl chloride the conformer check retains the less substituted alkene. For neomenthyl chloride it also allows the more substituted alkene. Their product ratios and rate difference remain undetermined by this model. [Published cyclohexane example](https://openstax.org/books/organic-chemistry/pages/11-9-the-e2-reaction-and-cyclohexane-conformation)
 
 ## What It Does
 

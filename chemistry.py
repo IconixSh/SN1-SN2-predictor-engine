@@ -30,15 +30,17 @@ FALLBACK_NUCS = {
 # ------------------ Helpers ------------------
 def best_leaving_group(mol):
     priority = {"I": 4, "Br": 3, "Cl": 2, "F": 1}
-    lgs = [a for a in mol.GetAtoms() if a.GetSymbol() in priority]
-    if lgs: return max(lgs, key=lambda a: priority.get(a.GetSymbol(),0))
-    # alcohols
+    lgs = [a for a in mol.GetAtoms() if a.GetSymbol() in priority and a.GetDegree() == 1
+           and a.GetNeighbors()[0].GetSymbol() == "C"
+           and a.GetNeighbors()[0].GetHybridization() == Chem.HybridizationType.SP3]
+    if lgs:
+        return max(lgs, key=lambda a: priority[a.GetSymbol()])
+    # Alcohol substitution is only schematic and assumes leaving-group activation.
     for atom in mol.GetAtoms():
-        if atom.GetSymbol() == "O":
-            for nbr in atom.GetNeighbors():
-                if nbr.GetSymbol() == "C" and atom.GetHybridization()==Chem.HybridizationType.SP3:
-                    if not any(b.GetBondType()==Chem.BondType.DOUBLE and b.GetOtherAtom(nbr).GetSymbol()=="O" for b in nbr.GetBonds()):
-                        return atom
+        if atom.GetSymbol() == "O" and atom.GetDegree() == 1 and atom.GetTotalNumHs() > 0:
+            nbr = atom.GetNeighbors()[0]
+            if nbr.GetSymbol() == "C" and nbr.GetHybridization() == Chem.HybridizationType.SP3:
+                return atom
     return None
 
 def stability_score(atom):
@@ -108,9 +110,9 @@ def products(substrate_smiles, nuc_smiles, rearr=False):
         if group is not None:
             prod.SetIntProp("migratingAtom", group + int(group >= li))
         donor = prod.GetAtomWithIdx(core.GetNumAtoms() + attach_candidates[0])
-        if donor.GetFormalCharge() < 0 or donor.GetSymbol() == "N" or (
-                donor.GetSymbol() == "O" and donor.GetDegree() >= 3):
-            donor.SetFormalCharge(donor.GetFormalCharge() + 1)
+        # Bond formation consumes a lone pair. Neutral water/alcohols form
+        # oxonium adducts; anionic nucleophiles become neutral.
+        donor.SetFormalCharge(donor.GetFormalCharge() + 1)
         center = prod.GetAtomWithIdx(target_idx)
         if rearr:
             prod.GetAtomWithIdx(ci).SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
@@ -156,45 +158,59 @@ def elimination_products(substrate_smiles):
     return list(results.values())
 
 # ------------------ Prediction ------------------
-def predict(smiles, solvent_name, nuc_strength, temp="Normal"):
+def score_substitution(smiles, solvent_name, nuc_strength, temp="Normal"):
     mol = Chem.MolFromSmiles(smiles)
-    if mol is None: return None, None
+    if mol is None: return None, None, "", False
     lg_atom = best_leaving_group(mol)
-    if lg_atom is None: return None, mol
+    if lg_atom is None: return None, mol, "", False
 
     sol = SOLVENTS.get(solvent_name)
-    if not sol: return None, mol
+    if not sol: return None, mol, "", False
     eps, stype = sol["eps"], sol["type"]
     c = next((n for n in lg_atom.GetNeighbors() if n.GetSymbol()=="C"), None)
-    if c is None: return None, mol
+    if c is None: return None, mol, "", False
     deg = sum(1 for n in c.GetNeighbors() if n.GetSymbol()=="C")
 
-    sn1 = 3 if deg==3 else 1 if deg==2 else 0
-    sn2 = 3 if deg==1 else 1 if deg==2 else 0
+    factors = []
+    reasons = [
+        "A methyl center leaves the backside accessible for attack.",
+        "A primary center leaves the backside accessible for attack.",
+        "A secondary center permits backside attack and offers some carbocation stabilization.",
+        "A tertiary center stabilizes positive charge and blocks ordinary SN2 backside attack.",
+    ]
+    factors.append((reasons[min(deg,3)], {2:1,3:3}.get(deg,0), {0:3,1:3,2:1}.get(deg,0)))
+    allylic = any(n.GetAtomicNum()==6 and any(
+        bond.GetBondType()==Chem.BondType.DOUBLE and bond.GetOtherAtom(n).GetAtomicNum()==6
+        for bond in n.GetBonds()) for n in c.GetNeighbors())
     benzylic = any(n.GetIsAromatic() for n in c.GetNeighbors())
-    allylic = any(b.GetBondType()==Chem.BondType.DOUBLE for b in c.GetBonds())
+    if allylic or benzylic:
+        factors.append(("Adjacent pi bonding stabilizes the carbocation by resonance.",3,1))
+    if eps >= 15:
+        factors.append((f"The dielectric rule for {solvent_name} favors charge separation.",
+                        3 if eps>=50 else 2 if eps>=30 else 1,0))
+    elif eps < 10:
+        factors.append((f"The low dielectric constant of {solvent_name} disfavors ionization.",0,1))
+    if stype == "polar_protic":
+        factors.append(("A polar protic solvent stabilizes separated ions.",1,0))
+    elif stype == "polar_aprotic":
+        factors.append(("In a polar aprotic solvent anionic nucleophiles can attack more readily.",0,1))
+    if nuc_strength=="strong":
+        factors.append(("The selected strong nucleophile favors direct attack.",0,2))
+    elif nuc_strength=="weak":
+        factors.append(("The weak nucleophile setting gives the ionization pathway more weight.",1,0))
+    sn1=sum(f[1] for f in factors)
+    sn2=0 if deg==3 else sum(f[2] for f in factors)
+    total=sn1+sn2 or 1
+    scores={"SN1":100*sn1/total,"SN2":100*sn2/total,"E1/E2":50 if temp=="High" else 0}
+    explanation=" ".join(f"{reason} (SN1 +{one}, SN2 +{two})." for reason,one,two in factors)
+    if deg==3:
+        explanation+=" The tertiary-site exclusion overrides the SN2 points."
+    explanation+=f" Final substitution points: SN1 {sn1}, SN2 {sn2}."
+    return scores, mol, explanation, allylic
 
-    if benzylic or allylic:
-        sn1 +=3
-        sn2 +=1
-
-    if eps>=50: sn1+=3
-    elif eps>=30: sn1+=2
-    elif eps>=15: sn1+=1
-    elif eps<10: sn2+=1
-
-    if stype=="polar_protic": sn1+=1
-    if stype=="polar_aprotic": sn2+=1
-
-    if nuc_strength=="strong": sn2+=2
-    elif nuc_strength=="weak": sn1+=1
-
-    tot = sn1+sn2 or 1
-
-    # Adjust for high temperature favoring elimination
-    favor_elim = (temp=="High")
-
-    return {"SN1":round(100*sn1/tot,1), "SN2":round(100*sn2/tot,1), "E1/E2": 50 if favor_elim else 0}, mol
+def predict(smiles, solvent_name, nuc_strength, temp="Normal"):
+    scores, mol, _, _ = score_substitution(smiles, solvent_name, nuc_strength, temp)
+    return scores, mol
 
 
 def model(mol):

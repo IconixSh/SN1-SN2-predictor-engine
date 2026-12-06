@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 from rdkit.Chem.Draw import rdMolDraw2D
 from chemistry import (Chem, FALLBACK_NUCS, SOLVENTS, best_leaving_group,
-                       elimination_products, model, predict, products)
+                       elimination_products, model, score_substitution, products)
 from trajectory import Trajectory
 from elimination_trajectory import EliminationTrajectory
 
@@ -34,37 +34,48 @@ def calculate(data):
     sub_smiles = Chem.MolToSmiles(mol)
     nuc_smiles = FALLBACK_NUCS[data["nucleophile"].lower()]
     solvent, nuc_strength, temp = data["solvent"], data["strength"], data["temperature"]
-    pred, mol = predict(sub_smiles, solvent, nuc_strength, temp)
+    pred, mol, evidence, allylic = score_substitution(sub_smiles, solvent, nuc_strength, temp)
     if pred is None:
-        raise ValueError("No supported substitution site or solvent.")
+        raise ValueError("Choose an alkyl halide or activated alcohol with a leaving group on an sp3 carbon, and a supported solvent. Aryl and vinylic halides require different chemistry.")
     reaction = data.get("reaction", "Compare pathways")
     mechanism = reaction if reaction in ("E1","E2") else data.get("mechanism", "Automatic")
     if mechanism not in ("Automatic", "E1", "E2"):
         raise ValueError("Select Automatic, E1 or E2.")
-    weights = []
+    candidates = []
+    uncertainties = []
+    center = best_leaving_group(mol).GetNeighbors()[0]
+    carbon_neighbors = sum(n.GetAtomicNum()==6 for n in center.GetNeighbors())
+    if allylic:
+        uncertainties.append("Allylic substrate: alternative resonance-site capture, SN2-prime attack and double-bond migration are outside this direct-site model.")
+    if center.IsInRing():
+        uncertainties.append("Ring conformation affects backside access and E2 geometry. Conformer sampling cannot establish experimental selectivity.")
+    if sum(b.GetBondType()==Chem.BondType.DOUBLE for b in mol.GetBonds()) >= 2:
+        uncertainties.append("Multiple double bonds are present. Direct pathways retain spectator bonds; competing additions, isomerization and E/Z ratios are unresolved.")
+    if best_leaving_group(mol).GetSymbol()=="O":
+        uncertainties.append("Alcohol departure assumes activation. The model does not simulate acid-base equilibria or specify an activator.")
+    if carbon_neighbors <= 1 and not allylic and not any(n.GetIsAromatic() for n in center.GetNeighbors()):
+        uncertainties.append("Formation of an unstabilized primary or methyl carbocation is unfavorable. Any SN1 candidate here is especially uncertain.")
+    unsupported_cation = carbon_neighbors <= 1 and not allylic and not any(n.GetIsAromatic() for n in center.GetNeighbors())
+    illustrative_sn1 = reaction == "SN1" and unsupported_cation
+    if nuc_smiles in ("O","CO","CCO","N") and mechanism == "Automatic":
+        uncertainties.append("Substitution shows the immediate protonated adduct. Proton transfer during reaction or workup can give the neutral product.")
     if mechanism == "Automatic":
         for product, shift, score in products(sub_smiles,nuc_smiles,rearr=True):
-            weights.append((product,f"SN1 via {shift}",score*pred["SN1"]))
-        for product, _, _ in products(sub_smiles,nuc_smiles,rearr=False):
-            weights.append((product,"SN2 (direct)",pred["SN2"]))
+            if unsupported_cation and not illustrative_sn1:
+                continue
+            candidates.append((product,f"SN1 via {shift}",max(1,score)))
+        if carbon_neighbors < 3:
+            for product, _, _ in products(sub_smiles,nuc_smiles,rearr=False):
+                candidates.append((product,"SN2 (direct)",1))
     if mechanism != "Automatic" or pred["E1/E2"] > 0:
         alkenes = elimination_products(sub_smiles)
         if not alkenes and mechanism != "Automatic":
             raise ValueError("Elimination requires an alkyl halide with a hydrogen on an adjacent sp3 carbon.")
-        paths = ["E1", "E2"] if mechanism == "Automatic" else [mechanism]
-        if mechanism == "Automatic" and alkenes:
-            alpha = mol.GetAtomWithIdx(alkenes[0].GetIntProp("alpha"))
-            neighbors = [a for a in alpha.GetNeighbors() if a.GetAtomicNum() == 6]
-            stabilized = len(neighbors)>=2 or any(a.GetHybridization()==Chem.HybridizationType.SP2 for a in neighbors)
-            if not stabilized:
-                paths = ["E2"]
+        stabilized = carbon_neighbors>=2 or allylic or any(n.GetIsAromatic() for n in center.GetNeighbors())
+        paths = (["E1","E2"] if stabilized else ["E2"]) if mechanism=="Automatic" else [mechanism]
         for product in alkenes:
             for path in paths:
-                weights.append((product,path,pred["E1/E2"]/(len(paths)*len(alkenes))))
-    total = sum(w for _,_,w in weights) or 1
-    if reaction in ("SN1", "SN2"):
-        weights = [row for row in weights if row[1].startswith(reaction)]
-    weights.sort(key=lambda row: -row[2])
+                candidates.append((product,path,1))
     solvent_type = SOLVENTS[solvent]["type"]
     solvent_reason = {
         "polar_protic": "can stabilize the ions formed during SN1",
@@ -76,10 +87,10 @@ def calculate(data):
         context += "The strong nucleophile setting favors SN2. "
     elif nuc_strength == "weak":
         context += "The weak nucleophile setting favors SN1 in this model. "
-    context += f"Mechanism scores: SN1 {pred['SN1']}%, SN2 {pred['SN2']}%."
+
     rows = []
-    for product, path, weight in weights:
-        row = dict(path=path, smiles=Chem.MolToSmiles(product), percent=round(100*weight/total,1),
+    for product, path, weight in candidates:
+        row = dict(path=path, smiles=Chem.MolToSmiles(product), family=path.split()[0], weight=weight, percent=None,
                    image=drawing(product), frames=[])
         try:
             leaving = best_leaving_group(mol).GetIdx()
@@ -100,20 +111,65 @@ def calculate(data):
                 row["frames"].append([atoms, xyz.round(3).tolist(), bonds, partial, contacts, note, *extra])
         except (RuntimeError, ValueError, IndexError, StopIteration) as exc:
             row["frames"] = []
+            if path=="E2" and "anti-periplanar" in str(exc):
+                uncertainties.append(f"E2 toward {row['smiles']}: no anti-periplanar hydrogen was found in the sampled ring conformers. This candidate is excluded from scoring; this search alone cannot prove it impossible.")
+                continue
             if path in ("E1","E2"):
                 row["geometryNote"] = str(exc) or "Could not generate this elimination geometry."
         if mechanism != "Automatic":
             row["percent"] = None
         rows.append(row)
-    if mechanism == "Automatic" and any(row["path"] in ("E1","E2") for row in rows):
-        context = "High temperature enables direct elimination candidates. The combined elimination weight is shared across these candidates. " + context
-    if mechanism != "Automatic":
-        pred = {}
-        context = (f"Showing direct {mechanism} elimination products for the selected substrate. "
-                   "These schematic pathways explore alkene connectivity; stereoisomer ratios and yields are not calculated.")
-        if mechanism == "E1":
-            context += " E1 requires carbocation stabilization; simple primary carbocations are unfavorable."
-    return dict(reactant=drawing(mol), scores=pred, context=context, rows=rows)
+    families = {}
+    for row in rows:
+        families.setdefault(row["family"], []).append(row)
+    scores, explanations = {}, {}
+    if "E1" in families:
+        uncertainties.append("Only direct E1 elimination is enumerated. Carbocation rearrangements could produce other alkenes.")
+    if any(f in families for f in ("E1","E2")):
+        uncertainties.append("Alkene connectivity is modeled. Base size, conformer populations, E/Z ratios and regioisomer yields are unresolved.")
+    if mechanism == "Automatic" and not illustrative_sn1:
+        elimination = [f for f in families if f in ("E1","E2")]
+        raw = {f: pred[f] if f in ("SN1","SN2") else pred["E1/E2"]/len(elimination)
+               for f in families}
+        total = sum(raw.values()) or 1
+        for family, members in families.items():
+            share = 100*raw[family]/total
+            scores[family] = round(share,1)
+            if family in ("SN1","SN2"):
+                reason = evidence
+            else:
+                reason = ("High temperature adds a fixed elimination weight of 50. "
+                          f"It is divided among {len(elimination)} eligible elimination mechanism(s). "
+                          "This rule cannot distinguish E1 from E2 selectivity when both qualify.")
+            reason += f" {family} contributes {raw[family]:.2f} of {total:.2f} total mechanism weight."
+            others = [f"{f} ({100*w/total:.1f}%)" for f,w in raw.items() if f!=family]
+            if family in ("SN1","SN2") and {"SN1","SN2"} <= raw.keys():
+                competitor = "SN2" if family=="SN1" else "SN1"
+                ranking = ("higher than" if raw[family]>raw[competitor] else
+                           "lower than" if raw[family]<raw[competitor] else "level with")
+                reason += f" The combined rules rank {family} {ranking} {competitor} under these inputs."
+            if others:
+                reason += " Other modeled shares: " + ", ".join(others) + "."
+            explanations[family] = reason
+            subtotal = sum(r["weight"] for r in members)
+            for row in members:
+                row["percent"] = round(share*row["weight"]/subtotal,1)
+                split = ("SN1 candidates divide its share using the model’s carbocation stability points. Carbon neighbors and adjacent pi systems add points; an alkyl migration costs one carbon neighbor at the donor."
+                         if family=="SN1" else "Eligible products divide this mechanism's share equally.")
+                row["explanation"] = (f"{row['path']} receives {row['weight']} of {subtotal} within-path points. "
+                                      f"{split} " + reason)
+        rows.sort(key=lambda row:-row["percent"])
+        if reaction in ("SN1","SN2"):
+            rows = [r for r in rows if r["family"]==reaction]
+    elif illustrative_sn1:
+        rows = [r for r in rows if r["family"]=="SN1"]
+        context = "Illustrative SN1 pathway requested for an unfavorable carbocation. No percentage is assigned."
+    else:
+        context = f"Direct {mechanism} candidates, shown without a yield estimate."
+        if mechanism=="E1" and unsupported_cation:
+            context += " Ionization at a simple primary site is unfavorable."
+    return dict(reactant=drawing(mol), scores=scores, explanations=explanations,
+                uncertainties=uncertainties, context=context, rows=rows)
 
 
 if __name__ == "__main__":

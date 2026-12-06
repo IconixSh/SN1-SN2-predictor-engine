@@ -58,11 +58,11 @@ class MechanismTests(unittest.TestCase):
 
     def test_automatic_substitution_and_temperature(self):
         for temp in ("Normal","High"):
-            rows=prediction("CC(C)(Br)C",temperature=temp)["rows"]
+            rows=prediction("CC(Br)C",temperature=temp)["rows"]
             for mechanism in ("SN1","SN2"):
                 matches=[r for r in rows if r["path"].startswith(mechanism)]
                 self.assertTrue(matches)
-                self.assertEqual(matches[0]["smiles"],"CC(C)(C)O")
+                self.assertEqual(matches[0]["smiles"],"CC(C)O")
                 self.assertEqual(len(matches[0]["frames"]),101)
                 self.assertEqual(len(matches[0]["frames"][0]),6)
             self.assertEqual({r["path"] for r in rows if r["path"].startswith("E")},

@@ -65,6 +65,7 @@ function Model({frame,radii,clouds,contacts,onPick,point}) {
 function Results({result}){
   const [index,select]=useState(0), [view,setView]=useState("3D"), [t,seek]=useState(0), [playing,play]=useState(false);
   const [clouds,setClouds]=useState(true),[contacts,setContacts]=useState(true);
+  const [detail,showDetail]=useState(null);
   const row=result.rows[index], frame=row?.frames[t];
   const point=row?.teachingPoints?.find(p=>p.frame===t);
   useEffect(()=>{
@@ -115,9 +116,21 @@ function Results({result}){
     <div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
   </>;
-  return <><div className="scores">{Object.entries(result.scores).map(([name,score])=><div key={name}><small>{name} score</small><strong>{score}%</strong></div>)}</div>
-    <p>{result.context.split("Mechanism scores:")[0]}</p>
-    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path}{r.path.startsWith("E")?" → "+r.smiles:""}{r.percent==null?"":" · "+r.percent+"%"}</option>)}</select></label>
+  const caveat="These percentages are relative model weights. Only experiments under the stated conditions can establish actual product proportions. Different mechanisms can give the same product.";
+  function percentButton(id,label,value){
+    return <button key={id} type="button" className="percentButton" aria-expanded={detail===id}
+      onClick={()=>showDetail(detail===id?null:id)}><small>{label}</small><strong>{value}%</strong></button>;
+  }
+  return <>{Object.keys(result.scores).length>0 && <>
+    <div className="scores">{Object.entries(result.scores).map(([name,score])=>percentButton(name,name,score))}</div>
+    <p>{caveat} Select a percentage to see how it was calculated.</p>
+    {detail && result.explanations[detail] && <aside className="teachingPoint" role="status"><strong>Why {detail} ranks here</strong><p>{result.explanations[detail]}</p></aside>}
+    </>}
+    <p>{result.context}</p>
+    {result.uncertainties.length>0 && <details><summary>What is uncertain for this substrate?</summary><ul>{result.uncertainties.map(note=><li key={note}>{note}</li>)}</ul></details>}
+    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false);showDetail(null)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} → {r.smiles}</option>)}</select></label>
+    {row.percent!=null && <>{percentButton("path","Selected pathway share",row.percent)}
+      {detail==="path" && <aside className="teachingPoint" role="status"><strong>Why this pathway gets this share</strong><p>{row.explanation}</p></aside>}</>}
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
     {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
     {controls}
@@ -130,7 +143,7 @@ function Results({result}){
       </div>}
     </dialog>
     {caption}<small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>{row.geometryNote || "3D coordinates are unavailable for this pathway."} Its reactant and product are shown in 2D.</p></>}
-    <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,probability\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
+    <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,model_share_percent\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
 }
 
 export default function Page(){
