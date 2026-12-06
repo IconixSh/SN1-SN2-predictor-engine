@@ -64,7 +64,7 @@ export default function Builder({useMolecule}){
     {error && <p role="alert">{error}</p>}
     {mol && <><p><b>IUPAC name</b> <span role="status">{name}</span></p><p><b>SMILES</b> <code>{mol.smiles}</code></p>
       <label>Reaction<select value={reaction} onChange={e=>setReaction(e.target.value)}>
-        <option>Compare pathways</option><option>SN1</option><option>SN2</option></select></label>
+        <option>Compare pathways</option><option>SN1</option><option>SN2</option><option>E1</option><option>E2</option></select></label>
       <button className="primary" disabled={busy} onClick={()=>useMolecule(mol.smiles,reaction)}>Use molecule in reaction conditions</button></>}
   </div></div></section>;
 }

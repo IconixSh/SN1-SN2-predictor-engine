@@ -45,6 +45,12 @@ function Model({frame,radii,clouds,contacts,onPick,point}) {
     {clouds && order.map(i=><circle key={i} cx={points[i][0]} cy={points[i][1]} r={scale*radii[i]} fill="#7ebad1" fillOpacity=".14" stroke="#88bacc" strokeOpacity=".36"/>)}
     <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
     <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
+    {(frame[6]||[]).map(([a,b,order])=>{
+      const [x,y]=points[a], [u,v]=points[b], len=Math.hypot(u-x,v-y)||1;
+      const dx=(y-v)*5/len, dy=(u-x)*5/len;
+      return <line key={a+"-"+b} x1={x+dx} y1={y+dy} x2={u+dx} y2={v+dy}
+        stroke="#527179" strokeWidth={2.4} opacity={order} strokeDasharray={order<.999?"4 3":undefined}/>;
+    })}
     {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
     <defs><marker id="attack-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#08796b"/></marker></defs>
     {point?.arrows?.map(([from,to],i)=>{
@@ -111,7 +117,7 @@ function Results({result}){
   </>;
   return <><div className="scores">{Object.entries(result.scores).map(([name,score])=><div key={name}><small>{name} score</small><strong>{score}%</strong></div>)}</div>
     <p>{result.context.split("Mechanism scores:")[0]}</p>
-    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path} · {r.percent}%</option>)}</select></label>
+    {row ? <><label>Predicted pathway<select value={index} onChange={e=>{select(Number(e.target.value));seek(0);play(false)}}>{result.rows.map((r,i)=><option key={i} value={i}>{r.path}{r.path.startsWith("E")?" → "+r.smiles:""}{r.percent==null?"":" · "+r.percent+"%"}</option>)}</select></label>
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
     {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
     {controls}
@@ -123,7 +129,7 @@ function Results({result}){
         {controls}{caption}
       </div>}
     </dialog>
-    {caption}<small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>3D coordinates are unavailable for this pathway. Its reactant and product are shown in 2D.</p></>}
+    {caption}<small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>{row.geometryNote || "3D coordinates are unavailable for this pathway."} Its reactant and product are shown in 2D.</p></>}
     <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,probability\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
 }
 
@@ -144,8 +150,8 @@ export default function Page(){
     <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
   <h1>{mode==="Predictor"?"Reaction notebook":"Molecule builder"}</h1>
   <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
-  <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2"].map(v=><option key={v}>{v}</option>)}</select></label>
-  {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?"Nucleophile strength":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
+  <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2","E1","E2"].map(v=><option key={v}>{v}</option>)}</select></label>
+  {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?(form.reaction?.startsWith("E")?"Base strength":"Nucleophile strength"):key==="nucleophile"&&form.reaction?.startsWith("E")?"Base":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
   <button className="primary" disabled={busy}>{busy?"Predicting…":"Predict reaction →"}</button></form>
   <section className="analysis" aria-busy={busy}><h2>{result?"Reaction analysis":"Reaction scheme"}</h2>{error?<p role="alert">{error}</p>:result?<Results result={result}/>:<><div className="scheme">
       <figure>{bromoethane?<img src="/bromoethane.svg" alt="Bromoethane bond-line structure"/>:<code>{form.substrate||"—"}</code>}<figcaption>{bromoethane?"Bromoethane":"Substrate"}</figcaption></figure>
