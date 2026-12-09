@@ -30,3 +30,18 @@ class BuilderGeometryTests(unittest.TestCase):
         self.assertEqual(build({"actions":actions})["smiles"],"CC(C)O")
         self.assertEqual(build({"actions":actions[:2]})["smiles"],"CCC")
         self.assertEqual(build({"actions":actions[:1]})["smiles"],"CBr")
+
+    def test_attach_skeletons_to_existing_sites(self):
+        base = [{"scaffold":"chain","count":3}]
+        for shape,count,smiles in [("chain",2,"CCC(C)C"),("benzene",6,"CC(C)c1ccccc1"),
+                                   ("ring",4,"CC(C)C1CCC1")]:
+            with self.subTest(shape=shape):
+                result=build({"actions":base+[{"anchor":1,"order":1,"scaffold":shape,"count":count}]})
+                self.assertEqual(result["smiles"],smiles)
+                self.assertEqual(result["selected"],3)
+                self.assertIsNotNone(result["geometry"])
+        self.assertEqual(build({"actions":base})["smiles"],"CCC")
+        with self.assertRaisesRegex(ValueError,"80 heavy atoms"):
+            edit(base+[{"anchor":1,"order":1,"scaffold":"chain","count":78}])
+        with self.assertRaisesRegex(ValueError,"valence"):
+            edit([{"anchor":0,"item":"Cl","order":1},{"anchor":1,"order":1,"scaffold":"benzene"}])

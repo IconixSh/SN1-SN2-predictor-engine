@@ -21,6 +21,7 @@ export default function Builder({useMolecule}){
   const [reaction,setReaction]=useState("Compare pathways");
   const [shape,setShape]=useState("chain"),[count,setCount]=useState("6");
   const [touchDrag,setTouchDrag]=useState(null);
+  const suppressClick=useRef(false);
   const touchStart=useRef(null);
   const lock=useRef(false);
   useEffect(()=>{
@@ -46,21 +47,25 @@ export default function Builder({useMolecule}){
     }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
   }
   function attach(fragment,site){
-    if(!busy && [...elements,...groups].includes(fragment))
+    if(busy)return;
+    if(["chain","ring","benzene"].includes(fragment)){
+      apply([...actions,{scaffold:fragment,count:Number(count),anchor:site,order}]);
+    }else if([...elements,...groups].includes(fragment))
       apply([...actions,{anchor:site,item:fragment,order}]);
   }
-  function palette(list){
+  function palette(list, attachOnClick=false){
     return <div className="fragmentPalette">{list.map(fragment=><button key={fragment} type="button"
-      draggable={!busy} aria-pressed={item===fragment} onClick={()=>setItem(fragment)}
-      onDragStart={e=>{e.dataTransfer.setData("application/x-molecular-fragment",fragment);e.dataTransfer.effectAllowed="copy";setItem(fragment)}}
-      onPointerDown={e=>{if(e.pointerType==="mouse")return;touchStart.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}}
+      draggable={!busy} aria-pressed={attachOnClick?undefined:item===fragment} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}if(attachOnClick)attach(fragment,anchor);else setItem(fragment)}}
+      onDragStart={e=>{e.dataTransfer.setData("application/x-molecular-fragment",fragment);e.dataTransfer.effectAllowed="copy";if(!attachOnClick)setItem(fragment)}}
+      onPointerDown={e=>{suppressClick.current=false;if(e.pointerType==="mouse")return;touchStart.current={x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}}
       onPointerMove={e=>{const start=touchStart.current;if(!start||e.pointerType==="mouse")return;
         if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>6)setTouchDrag({fragment,x:e.clientX,y:e.clientY})}}
       onPointerUp={e=>{const start=touchStart.current;touchStart.current=null;setTouchDrag(null);
         if(!start||Math.hypot(e.clientX-start.x,e.clientY-start.y)<=6)return;
+        e.preventDefault();if(attachOnClick)suppressClick.current=true;
         const target=document.elementFromPoint(e.clientX,e.clientY);
         if(target?.closest(".builderModel"))attach(fragment,Number(target.closest("[data-site]")?.dataset.site??anchor))}}
-      onPointerCancel={()=>{touchStart.current=null;setTouchDrag(null)}}>{fragment}</button>)}</div>;
+      onPointerCancel={()=>{touchStart.current=null;setTouchDrag(null)}}>{attachOnClick?"Attach "+fragment:fragment}</button>)}</div>;
   }
   const atomOptions=mol?.atoms.map((a,i)=><option key={i} value={i}>{a.symbol} {i+1}</option>);
   return <section className="builder"><h2>Structure</h2>
@@ -70,11 +75,12 @@ export default function Builder({useMolecule}){
       {busy && <small role="status">Updating model…</small>}
     </div><div className="builderControls">
     <fieldset disabled={busy||!mol}>
-      <legend>Starting structure</legend>
+      <legend>Carbon skeleton</legend>
       <div className="editorFields"><label>Shape<select value={shape} onChange={e=>setShape(e.target.value)}>
         <option value="chain">Carbon chain</option><option value="ring">Carbon ring</option><option value="benzene">Benzene</option></select></label>
         {shape!=="benzene" && <label>Carbon atoms<input type="number" min={shape==="ring"?3:1} max="80" step="1" value={count} onChange={e=>setCount(e.target.value)}/></label>}
-        <button onClick={()=>apply([...actions,{scaffold:shape,count:Number(count)}])}>Start with {shape}</button></div>
+        <button onClick={()=>apply([...actions,{scaffold:shape,count:Number(count)}])}>Start with {shape}</button>{palette([shape],true)}</div>
+      <small>Start replaces the current structure. Click Attach to bond it to the selected site, or drag Attach onto another atom.</small>
       <h3>Atoms</h3>{palette(elements)}<h3>Functional groups</h3>{palette(groups)}
       {touchDrag && <span className="dragFragment" style={{left:touchDrag.x,top:touchDrag.y}}>{touchDrag.fragment}</span>}
       <div className="editorFields">

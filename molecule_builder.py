@@ -46,25 +46,29 @@ def atom_index(value, mol):
     return value
 
 
+def scaffold_smiles(action):
+    shape = action["scaffold"]
+    if shape == "benzene":
+        return "c1ccccc1"
+    elif shape in ("chain", "ring"):
+        n = action.get("count")
+        minimum = 3 if shape == "ring" else 1
+        if type(n) is not int or not minimum <= n <= 80:
+            raise ValueError(f"Choose a whole number from {minimum} to 80 carbons.")
+        smiles = "C1" + "C"*(n-1) + "1" if shape == "ring" else "C"*n
+        return smiles
+    else:
+        raise ValueError("Choose a chain, ring or benzene.")
+
+
 def edit(actions):
     if not isinstance(actions, list) or len(actions) > 80:
         raise ValueError("This editor supports up to 80 edits.")
     mol = Chem.MolFromSmiles("C")
     selected = 0
     for action in actions:
-        if "scaffold" in action:
-            shape = action["scaffold"]
-            if shape == "benzene":
-                mol = Chem.MolFromSmiles("c1ccccc1")
-            elif shape in ("chain", "ring"):
-                n = action.get("count")
-                minimum = 3 if shape == "ring" else 1
-                if type(n) is not int or not minimum <= n <= 80:
-                    raise ValueError(f"Choose a whole number from {minimum} to 80 carbons.")
-                smiles = "C1" + "C"*(n-1) + "1" if shape == "ring" else "C"*n
-                mol = Chem.MolFromSmiles(smiles)
-            else:
-                raise ValueError("Choose a chain, ring or benzene.")
+        if "scaffold" in action and "anchor" not in action:
+            mol = Chem.MolFromSmiles(scaffold_smiles(action))
             selected = 0
             continue
         anchor = atom_index(action["anchor"], mol)
@@ -77,10 +81,15 @@ def edit(actions):
                 raise ValueError("Choose two distinct atoms that are not already bonded.")
             graph = Chem.RWMol(mol)
         else:
-            item = action["item"]
-            fragment = item if item in ELEMENTS else GROUPS.get(item)
-            if not fragment:
-                raise ValueError("Choose an available element or group.")
+            if "scaffold" in action:
+                fragment = scaffold_smiles(action)
+                if action["scaffold"] == "benzene" and order != 1:
+                    raise ValueError("Attach benzene through a single bond to preserve its aromatic ring.")
+            else:
+                item = action["item"]
+                fragment = item if item in ELEMENTS else GROUPS.get(item)
+                if not fragment:
+                    raise ValueError("Choose an available element or group.")
             selected = mol.GetNumAtoms()
             graph = Chem.RWMol(Chem.CombineMols(mol, Chem.MolFromSmiles(fragment)))
         if graph.GetNumAtoms() > 80:
