@@ -5,7 +5,7 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 from rdkit.Chem.Draw import rdMolDraw2D
-from chemistry import (Chem, FALLBACK_NUCS, SOLVENTS, best_leaving_group,
+from chemistry import (Chem, FALLBACK_NUCS, SOLVENTS, aromatic_strokes, best_leaving_group,
                        elimination_products, model, score_substitution, products)
 from trajectory import Trajectory
 from elimination_trajectory import EliminationTrajectory
@@ -89,9 +89,10 @@ def calculate(data):
         context += "The weak nucleophile setting favors SN1 in this model. "
 
     rows = []
+    ring_strokes = aromatic_strokes(mol)
     for product, path, weight in candidates:
         row = dict(path=path, smiles=Chem.MolToSmiles(product), family=path.split()[0], weight=weight, percent=None,
-                   image=drawing(product), frames=[])
+                   image=drawing(product), frames=[], aromaticStrokes=ring_strokes)
         try:
             leaving = best_leaving_group(mol).GetIdx()
             reagent = Chem.MolFromSmiles(nuc_smiles)

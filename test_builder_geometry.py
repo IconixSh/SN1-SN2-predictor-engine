@@ -18,6 +18,11 @@ class BuilderGeometryTests(unittest.TestCase):
                 self.assertEqual(np.array(geometry["positions"]).shape,(len(geometry["symbols"]),3))
                 if shape=="benzene":
                     self.assertEqual(sum(order==1.5 for _,_,order in geometry["bonds"]),6)
+                    strokes = geometry["aromaticStrokes"]
+                    self.assertEqual(sorted(i for a,b,_ in strokes for i in (a,b)),list(range(6)))
+                    self.assertTrue(all(set(ring)==set(range(6)) for _,_,ring in strokes))
+                else:
+                    self.assertEqual(geometry["aromaticStrokes"],[])
 
     def test_count_validation(self):
         for shape,n in [("ring",2),("chain",0),("chain",81),("ring",5.5),("chain",True)]:

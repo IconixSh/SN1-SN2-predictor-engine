@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 from rdkit import Chem
 from rdkit.Chem.Draw import rdMolDraw2D
-from chemistry import model
+from chemistry import aromatic_strokes, model
 
 ELEMENTS = {"C", "N", "O", "S", "P", "F", "Cl", "Br", "I"}
 GROUPS = {"Methyl": "C", "Ethyl": "CC", "Hydroxyl": "O", "Amino": "N",
@@ -130,7 +130,7 @@ def build(data):
     try:
         symbols, points, _ = model(mol)
         explicit = Chem.AddHs(mol)
-        geometry = dict(symbols=symbols, positions=points.round(4).tolist(),
+        geometry = dict(symbols=symbols, positions=points.round(4).tolist(), aromaticStrokes=aromatic_strokes(mol),
                         bonds=[[b.GetBeginAtomIdx(), b.GetEndAtomIdx(), b.GetBondTypeAsDouble()]
                                for b in explicit.GetBonds()])
     except (RuntimeError, ValueError):

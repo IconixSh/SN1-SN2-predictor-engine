@@ -22,6 +22,13 @@ def canonical(*structures):
 class ComplexProducts(unittest.TestCase):
     def test_chiral_benzylic_center(self):
         result = run("C[C@H](Br)c1ccccc1")
+        for row in result["rows"]:
+            self.assertEqual(len(row["frames"]),101)
+            strokes = row["aromaticStrokes"]
+            self.assertEqual(len(strokes),3)
+            for frame in row["frames"]:
+                edges = {frozenset(edge) for edge in frame[2]}
+                self.assertTrue(all(frozenset((a,b)) in edges for a,b,_ in strokes))
         self.assertEqual(structures(result,"SN2"),canonical("C[C@@H](O)c1ccccc1"))
         self.assertEqual(structures(result,"SN1"),canonical("CC(O)c1ccccc1"))
         for f in ("E1","E2"):

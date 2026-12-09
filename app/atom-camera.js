@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import LookStick from "./look-stick";
+import {aromaticSegments} from "./aromatic-bonds";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -72,7 +73,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       scene.add(line);
       return line;
     }
-    const lines=[segments(0x475961,false),segments(0xaa681a,true),segments(0xcb3641,true),segments(0x527179,false)];
+    const lines=[segments(0x475961,false),segments(0xaa681a,true),segments(0xcb3641,true),segments(0x527179,false),segments(0x475961,false)];
     // A centerline through the camera projects to a point. Hollow tubes
     // give incident bonds visible width while leaving the sightline open.
     const incident=new THREE.Group();
@@ -175,6 +176,10 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     pi.geometry.dispose();
     pi.geometry=new THREE.BufferGeometry();
     pi.geometry.setAttribute("position",new THREE.Float32BufferAttribute(piVertices,3));
+    const aromatic=s.lines[4];
+    aromatic.geometry.dispose();
+    aromatic.geometry=new THREE.BufferGeometry();
+    aromatic.geometry.setAttribute("position",new THREE.Float32BufferAttribute(aromaticSegments(coords,row.aromaticStrokes).flat(2),3));
     s.controls.enabled=eye<0;
     if(eye>=0){
       s.camera.position.fromArray(coords[eye]); s.camera.up.copy(up);

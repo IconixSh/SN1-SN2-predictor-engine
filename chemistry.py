@@ -213,6 +213,21 @@ def predict(smiles, solvent_name, nuc_strength, temp="Normal"):
     return scores, mol
 
 
+def aromatic_strokes(mol):
+    """Pick one Kekulé drawing and the ring interior for each extra stroke."""
+    rings = mol.GetRingInfo().AtomRings()
+    drawing = Chem.Mol(mol)
+    Chem.Kekulize(drawing, clearAromaticFlags=True)
+    strokes = []
+    for bond in mol.GetBonds():
+        if not bond.GetIsAromatic() or drawing.GetBondWithIdx(bond.GetIdx()).GetBondType() != Chem.BondType.DOUBLE:
+            continue
+        a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        ring = min((r for r in rings if a in r and b in r), key=len)
+        strokes.append((a, b, ring))
+    return strokes
+
+
 def model(mol):
     if mol is None:
         raise ValueError("Invalid structure")

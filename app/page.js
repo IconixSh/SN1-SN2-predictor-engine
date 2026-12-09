@@ -2,8 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import Builder from "./builder";
+import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
 import dynamic from "next/dynamic";
 const AtomCamera = dynamic(() => import("./atom-camera"), {ssr:false});
+const StereoDemo = dynamic(() => import("./stereo-demo"), {ssr:false});
 
 const initial = {substrate:"CCBr", nucleophile:"Hydroxide", solvent:"DMSO", strength:"strong", temperature:"Normal"};
 const options = {
@@ -13,7 +15,7 @@ const options = {
 };
 const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
 
-function Model({frame,radii,clouds,contacts,onPick,point}) {
+function Model({frame,radii,clouds,contacts,onPick,point,aromaticStrokes}) {
   const [angle,rotate] = useState([.55,-.2]);
   const pointer = useRef(null);
   const [atoms, coords, bonds, partial, near] = frame;
@@ -44,6 +46,10 @@ function Model({frame,radii,clouds,contacts,onPick,point}) {
     }}>
     {clouds && order.map(i=><circle key={i} cx={points[i][0]} cy={points[i][1]} r={scale*radii[i]} fill="#7ebad1" fillOpacity=".14" stroke="#88bacc" strokeOpacity=".36"/>)}
     <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
+    {aromaticSegments(coords,aromaticStrokes).map((edge,i)=>{
+      const [a,b]=edge.map(project);
+      return <line key={"aromatic"+i} className="aromaticBond" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#52625e" strokeWidth="2.4"/>;
+    })}
     <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
     {(frame[6]||[]).map(([a,b,order])=>{
       const [x,y]=points[a], [u,v]=points[b], len=Math.hypot(u-x,v-y)||1;
@@ -113,6 +119,7 @@ function Results({result}){
   }
   const structures = row && <div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>;
   const controls = <>
+    {row?.aromaticStrokes?.length>0 && <small>{aromaticCaption}</small>}
     <div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
   </>;
@@ -132,7 +139,7 @@ function Results({result}){
     {row.percent!=null && <>{percentButton("path","Selected pathway share",row.percent)}
       {detail==="path" && <aside className="teachingPoint" role="status"><strong>Why this pathway gets this share</strong><p>{row.explanation}</p></aside>}</>}
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
-    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts}/>
+    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes}/>
     {controls}
     <button onClick={()=>openCamera()}>Explore fullscreen</button>
     <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
@@ -160,8 +167,9 @@ export default function Page(){
   }
   const bromoethane=["ccbr","bromoethane"].includes(form.substrate.trim().toLowerCase());
   return <main><header className="masthead"><strong>Reaction Pathway Predictor</strong>
-    <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
-  <h1>{mode==="Predictor"?"Reaction notebook":"Molecule builder"}</h1>
+    <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder","Stereochemistry"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
+  <h1>{mode==="Predictor"?"Reaction notebook":mode}</h1>
+  {mode==="Stereochemistry" && <StereoDemo/>}
   <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
   <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2","E1","E2"].map(v=><option key={v}>{v}</option>)}</select></label>
   {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?(form.reaction?.startsWith("E")?"Base strength":"Nucleophile strength"):key==="nucleophile"&&form.reaction?.startsWith("E")?"Base":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}

@@ -1,5 +1,6 @@
 "use client";
 import {useRef, useState} from "react";
+import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
 
 const colors={C:"#41515a",H:"#c8cecf",N:"#356bc4",O:"#c6483e",P:"#b76c25",S:"#a98917",
   F:"#48894f",Cl:"#40804f",Br:"#944f3c",I:"#805497"};
@@ -14,22 +15,28 @@ export default function BuilderModel({mol,anchor,select,attach,busy}){
   const radius=Math.max(1,...positions.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
   const scale=124*zoom/radius;
   const [yaw,pitch]=angles;
-  const points=positions.map(p=>{
+  const project=p=>{
     const [x,y,z]=p.map((v,k)=>v-center[k]);
     const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
     return [260+scale*(x*Math.cos(yaw)+z*Math.sin(yaw)),152-scale*(y*Math.cos(pitch)-depth*Math.sin(pitch)),depth*Math.cos(pitch)+y*Math.sin(pitch)];
-  });
+  };
+  const points=positions.map(project);
   const parts=[];
   for(const [a,b,order] of bonds){
     if(!hydrogens && (symbols[a]==="H" || symbols[b]==="H"))continue;
     const [x,y,z]=points[a], [u,v,w]=points[b];
     const length=Math.hypot(u-x,v-y)||1;
-    const offsets=order===1?[0]:order===3?[-4,0,4]:[-2.4,2.4];
-    parts.push({z:(z+w)/2,node:<g key={"b"+a+"-"+b} pointerEvents="none">{offsets.map((o,i)=>
+    const offsets=order<=1.5?[0]:order===3?[-4,0,4]:[-2.4,2.4];
+    parts.push({z:(z+w)/2,node:<g key={"b"+a+"-"+b} pointerEvents="none">{offsets.map(o=>
       <line key={o} x1={x+o*(y-v)/length} y1={y+o*(u-x)/length}
         x2={u+o*(y-v)/length} y2={v+o*(u-x)/length} stroke="#697975"
-        strokeWidth={order===1?3:2} strokeDasharray={order===1.5&&i?"4 3":undefined}/>)}</g>});
+        strokeWidth={order<=1.5?3:2}/>)}</g>});
   }
+  aromaticSegments(positions,mol.geometry.aromaticStrokes).forEach((segment,i)=>{
+    const [a,b]=segment.map(project);
+    parts.push({z:(a[2]+b[2])/2,node:<line key={"pi"+i} className="aromaticBond" x1={a[0]} y1={a[1]}
+      x2={b[0]} y2={b[1]} stroke="#50605b" strokeWidth={2.5} pointerEvents="none"/>});
+  });
   points.forEach(([x,y,z],i)=>{
     const h=symbols[i]==="H";
     if(h&&!hydrogens)return;
@@ -54,6 +61,6 @@ export default function BuilderModel({mol,anchor,select,attach,busy}){
     onDrop={e=>{e.preventDefault();highlight(null);const item=e.dataTransfer.getData("application/x-molecular-fragment");
       if(item&&!busy)attach(item,site(e)??anchor)}}>
     {parts.sort((a,b)=>a.z-b.z).map(part=>part.node)}
-  </svg><div className="modelTools"><label><input type="checkbox" checked={hydrogens} onChange={e=>showHydrogens(e.target.checked)}/> Hydrogens</label>
+  </svg>{mol.geometry.aromaticStrokes?.length>0 && <small>{aromaticCaption}</small>}<div className="modelTools"><label><input type="checkbox" checked={hydrogens} onChange={e=>showHydrogens(e.target.checked)}/> Hydrogens</label>
     <label>Zoom <input type="range" min=".5" max="3" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label></div></>;
 }
