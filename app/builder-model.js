@@ -1,0 +1,59 @@
+"use client";
+import {useRef, useState} from "react";
+
+const colors={C:"#41515a",H:"#c8cecf",N:"#356bc4",O:"#c6483e",P:"#b76c25",S:"#a98917",
+  F:"#48894f",Cl:"#40804f",Br:"#944f3c",I:"#805497"};
+
+export default function BuilderModel({mol,anchor,select,attach,busy}){
+  const [angles,rotate]=useState([.35,-.32]), [zoom,setZoom]=useState(1);
+  const [hydrogens,showHydrogens]=useState(true),[hover,highlight]=useState(null);
+  const gesture=useRef(null);
+  if(!mol.geometry)return <><img className="structure" src={mol.image} alt="Molecule bond-line structure"/><p>3D coordinates unavailable. Use the attachment site selector to continue editing.</p></>;
+  const {positions,symbols,bonds}=mol.geometry;
+  const center=[0,1,2].map(k=>positions.reduce((sum,p)=>sum+p[k],0)/positions.length);
+  const radius=Math.max(1,...positions.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
+  const scale=124*zoom/radius;
+  const [yaw,pitch]=angles;
+  const points=positions.map(p=>{
+    const [x,y,z]=p.map((v,k)=>v-center[k]);
+    const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
+    return [260+scale*(x*Math.cos(yaw)+z*Math.sin(yaw)),152-scale*(y*Math.cos(pitch)-depth*Math.sin(pitch)),depth*Math.cos(pitch)+y*Math.sin(pitch)];
+  });
+  const parts=[];
+  for(const [a,b,order] of bonds){
+    if(!hydrogens && (symbols[a]==="H" || symbols[b]==="H"))continue;
+    const [x,y,z]=points[a], [u,v,w]=points[b];
+    const length=Math.hypot(u-x,v-y)||1;
+    const offsets=order===1?[0]:order===3?[-4,0,4]:[-2.4,2.4];
+    parts.push({z:(z+w)/2,node:<g key={"b"+a+"-"+b} pointerEvents="none">{offsets.map((o,i)=>
+      <line key={o} x1={x+o*(y-v)/length} y1={y+o*(u-x)/length}
+        x2={u+o*(y-v)/length} y2={v+o*(u-x)/length} stroke="#697975"
+        strokeWidth={order===1?3:2} strokeDasharray={order===1.5&&i?"4 3":undefined}/>)}</g>});
+  }
+  points.forEach(([x,y,z],i)=>{
+    const h=symbols[i]==="H";
+    if(h&&!hydrogens)return;
+    const r=h?4.5:Math.min(15,Math.max(7,scale*.26));
+    parts.push({z,node:<g key={i} data-site={h?undefined:i} pointerEvents={h?"none":"auto"}>
+      <title>{symbols[i]} {i+1}</title>
+      <circle cx={x} cy={y} r={r} fill={colors[symbols[i]]} stroke={hover===i?"#d77619":anchor===i?"#42b8a1":"#ffffff"} strokeWidth={hover===i||anchor===i?3:1}/>
+      {!h&&<text x={x} y={y+3.5} textAnchor="middle" fill="white" fontSize={Math.min(11,r+1)}>{symbols[i]}</text>}</g>});
+  });
+  const site=e=>{
+    const id=e.target.closest("[data-site]")?.dataset.site;
+    return id===undefined?null:Number(id);
+  };
+  return <><svg viewBox="0 0 520 306" className="builderModel" aria-label="Rotatable 3D molecule. Drop a fragment on an atom."
+    onPointerDown={e=>{if(e.button!==0)return;gesture.current={x:e.clientX,y:e.clientY,site:site(e),drag:false};e.currentTarget.setPointerCapture(e.pointerId)}}
+    onPointerMove={e=>{const g=gesture.current;if(!g)return;const dx=e.clientX-g.x,dy=e.clientY-g.y;
+      if(!g.drag&&Math.hypot(dx,dy)<3)return;g.drag=true;rotate(([a,b])=>[a+dx/85,b+dy/85]);g.x=e.clientX;g.y=e.clientY}}
+    onPointerUp={()=>{const g=gesture.current;if(g&&!g.drag&&g.site!==null)select(g.site);gesture.current=null}}
+    onLostPointerCapture={()=>{gesture.current=null}}
+    onDragOver={e=>{if(!busy && e.dataTransfer.types.includes("application/x-molecular-fragment")){e.preventDefault();highlight(site(e));e.dataTransfer.dropEffect="copy"}}}
+    onDragLeave={()=>highlight(null)}
+    onDrop={e=>{e.preventDefault();highlight(null);const item=e.dataTransfer.getData("application/x-molecular-fragment");
+      if(item&&!busy)attach(item,site(e)??anchor)}}>
+    {parts.sort((a,b)=>a.z-b.z).map(part=>part.node)}
+  </svg><div className="modelTools"><label><input type="checkbox" checked={hydrogens} onChange={e=>showHydrogens(e.target.checked)}/> Hydrogens</label>
+    <label>Zoom <input type="range" min=".5" max="3" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label></div></>;
+}

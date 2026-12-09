@@ -6,6 +6,7 @@ from urllib.request import urlopen
 
 from rdkit import Chem
 from rdkit.Chem.Draw import rdMolDraw2D
+from chemistry import model
 
 ELEMENTS = {"C", "N", "O", "S", "P", "F", "Cl", "Br", "I"}
 GROUPS = {"Methyl": "C", "Ethyl": "CC", "Hydroxyl": "O", "Amino": "N",
@@ -51,6 +52,21 @@ def edit(actions):
     mol = Chem.MolFromSmiles("C")
     selected = 0
     for action in actions:
+        if "scaffold" in action:
+            shape = action["scaffold"]
+            if shape == "benzene":
+                mol = Chem.MolFromSmiles("c1ccccc1")
+            elif shape in ("chain", "ring"):
+                n = action.get("count")
+                minimum = 3 if shape == "ring" else 1
+                if type(n) is not int or not minimum <= n <= 80:
+                    raise ValueError(f"Choose a whole number from {minimum} to 80 carbons.")
+                smiles = "C1" + "C"*(n-1) + "1" if shape == "ring" else "C"*n
+                mol = Chem.MolFromSmiles(smiles)
+            else:
+                raise ValueError("Choose a chain, ring or benzene.")
+            selected = 0
+            continue
         anchor = atom_index(action["anchor"], mol)
         order = action["order"]
         if type(order) is not int or order not in BONDS:
@@ -101,7 +117,17 @@ def build(data):
         atoms.append(dict(symbol=atom.GetSymbol(), x=point.x, y=point.y))
     drawer.FinishDrawing()
     svg = base64.b64encode(drawer.GetDrawingText().encode()).decode()
-    return dict(smiles=smiles, selected=selected, atoms=atoms,
+    geometry = None
+    try:
+        symbols, points, _ = model(mol)
+        explicit = Chem.AddHs(mol)
+        geometry = dict(symbols=symbols, positions=points.round(4).tolist(),
+                        bonds=[[b.GetBeginAtomIdx(), b.GetEndAtomIdx(), b.GetBondTypeAsDouble()]
+                               for b in explicit.GetBonds()])
+    except (RuntimeError, ValueError):
+        # Keep valid graphs editable even if conformer generation fails.
+        pass
+    return dict(smiles=smiles, selected=selected, atoms=atoms, geometry=geometry,
                 image="data:image/svg+xml;base64," + svg)
 
 

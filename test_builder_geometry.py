@@ -1,0 +1,32 @@
+"""Regression checks for 3D builder edits and reversible starting structures."""
+import unittest
+import numpy as np
+
+from molecule_builder import build, edit
+
+
+class BuilderGeometryTests(unittest.TestCase):
+    def test_scaffolds_and_positions(self):
+        for shape,n,smiles in [("chain",1,"C"),("chain",8,"CCCCCCCC"),
+                               ("ring",3,"C1CC1"),("ring",6,"C1CCCCC1"),("benzene",6,"c1ccccc1")]:
+            with self.subTest(shape=shape,n=n):
+                result=build({"actions":[{"scaffold":shape,"count":n}]})
+                self.assertEqual(result["smiles"],smiles)
+                geometry=result["geometry"]
+                self.assertEqual(geometry["symbols"][:n],["C"]*n)
+                self.assertTrue(np.isfinite(geometry["positions"]).all())
+                self.assertEqual(np.array(geometry["positions"]).shape,(len(geometry["symbols"]),3))
+                if shape=="benzene":
+                    self.assertEqual(sum(order==1.5 for _,_,order in geometry["bonds"]),6)
+
+    def test_count_validation(self):
+        for shape,n in [("ring",2),("chain",0),("chain",81),("ring",5.5),("chain",True)]:
+            with self.subTest(shape=shape,n=n),self.assertRaises(ValueError):
+                edit([{"scaffold":shape,"count":n}])
+
+    def test_replacement_undo_and_selected_site(self):
+        actions=[{"anchor":0,"item":"Br","order":1},{"scaffold":"chain","count":3},
+                 {"anchor":1,"item":"Hydroxyl","order":1}]
+        self.assertEqual(build({"actions":actions})["smiles"],"CC(C)O")
+        self.assertEqual(build({"actions":actions[:2]})["smiles"],"CCC")
+        self.assertEqual(build({"actions":actions[:1]})["smiles"],"CBr")

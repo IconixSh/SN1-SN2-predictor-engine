@@ -28,7 +28,7 @@ The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an 
 
 ## Build a substrate
 
-Open **Molecule builder**. Start with the carbon atom, select an attachment site in the drawing, choose an element or group and a bond order, then click **Attach**. **Close a ring** connects two existing atoms. **Undo** reverses the last accepted edit. RDKit checks each attachment before the drawing changes.
+Open **Molecule builder**. Enter a carbon count and start a straight chain (1–80) or a saturated ring (3–80), or select benzene. Starting a structure replaces the current molecule as one undoable edit. Drag elements or groups from the palette onto a heavy atom in the rotating 3D view. A drop on blank space uses the selected site. You can also select a site and a palette item, then press **Attach**. Drag the background to rotate, use the zoom slider, or hide hydrogens to expose crowded sites. **Close a ring** connects existing atoms. RDKit checks valence before accepting each edit. If 3D coordinates cannot be generated, the builder shows the bond-line structure and retains the site controls.
 
 The editor shows the canonical SMILES and looks up the IUPAC name. A small set of common names works offline. Other names require PubChem or NCI's Chemical Identifier Resolver and may be unavailable for a valid structure. Choose SN1, SN2, E1, E2, or the pathway comparison, then use the molecule in the reaction conditions form.
 
