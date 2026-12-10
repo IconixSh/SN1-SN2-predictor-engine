@@ -18,7 +18,7 @@ function referenceUp(frames, eye, aim) {
   return axes.reduce((best,axis) => alignment(axis)<alignment(best) ? axis : best);
 }
 
-function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
+function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, onBond, resetKey}) {
   const host = useRef(null), state = useRef(null);
   const gesture = useRef(null);
   const heading = useRef(null);
@@ -103,12 +103,14 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
       badge.style.top=((1-pos.y)*50)+"%";
     };
     controls.addEventListener("change",render);
-    const resize=new ResizeObserver(()=>{
+    function fitViewport(){
       const {width,height}=container.getBoundingClientRect();
       if(!width||!height)return;
       camera.aspect=width/height; camera.updateProjectionMatrix();
       renderer.setSize(width,height,false); render();
-    });
+    }
+    fitViewport();
+    const resize=new ResizeObserver(fitViewport);
     resize.observe(container);
     state.current={camera,controls,atoms,halos,lines,incident,tube,solid,forming,markers,badge,render,previousEye:-1};
     return ()=>{
@@ -139,7 +141,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     }
     s.incident.clear();
     [bonds,partial,contacts?near:[]].forEach((edges,index)=>{
-      const vertices=[];
+      const vertices=[], pairs=[];
       for(const [a,b] of edges){
         if((a===eye||b===eye) && index<2){
           const start=vector(coords[eye]);
@@ -150,6 +152,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
           for(let d=.40;d<length;d+=step){
             const span=Math.min(length-d,index===0?length:.11);
             const mesh=new THREE.Mesh(s.tube,index===0?s.solid:s.forming);
+            mesh.userData.bond=[a,b];
             mesh.scale.y=span;
             mesh.position.copy(start).addScaledVector(axis,d+span/2);
             mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
@@ -158,14 +161,17 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
           continue;
         }
         vertices.push(...coords[a],...coords[b]);
+        pairs.push([a,b]);
       }
       const line=s.lines[index];
+      line.userData.pairs=pairs;
       line.geometry.dispose();
       line.geometry=new THREE.BufferGeometry();
       line.geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
       if(index)line.computeLineDistances();
     });
     const pi=s.lines[3], piVertices=[];
+    pi.userData.pairs=row.frames[t][6]??[];
     for(const [a,b,order] of row.frames[t][6]??[]){
       const start=vector(coords[a]), end=vector(coords[b]);
       const axis=end.clone().sub(start).normalize();
@@ -177,6 +183,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     pi.geometry=new THREE.BufferGeometry();
     pi.geometry.setAttribute("position",new THREE.Float32BufferAttribute(piVertices,3));
     const aromatic=s.lines[4];
+    aromatic.userData.pairs=row.aromaticStrokes??[];
     aromatic.geometry.dispose();
     aromatic.geometry=new THREE.BufferGeometry();
     aromatic.geometry.setAttribute("position",new THREE.Float32BufferAttribute(aromaticSegments(coords,row.aromaticStrokes).flat(2),3));
@@ -225,7 +232,13 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     const ray=new THREE.Raycaster();
     ray.setFromCamera(pointer,s.camera);
     const [hit]=ray.intersectObjects(s.atoms.filter(atom=>atom.visible),false);
-    if(hit)onPick(s.atoms.indexOf(hit.object));
+    if(hit){onPick(s.atoms.indexOf(hit.object));return;}
+    ray.params.Line.threshold=.10/s.camera.zoom;
+    const [bondHit]=ray.intersectObjects([s.lines[0],s.lines[1],s.lines[3],s.lines[4],...s.incident.children],false);
+    if(bondHit){
+      const pair=bondHit.object.userData.bond??bondHit.object.userData.pairs[Math.floor(bondHit.index/2)];
+      if(pair)onBond(pair);
+    }
   }
   return <div className="cameraStage"><div className="cameraCanvas" ref={host} tabIndex={0}
     onPointerDownCapture={down} onPointerMoveCapture={move} onPointerUpCapture={upPointer}
@@ -237,7 +250,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, resetKey}) {
     }} aria-label="Perspective molecular view"/>{eye>=0 && <LookStick key={eye} turn={turn}/>}</div>;
 }
 
-export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
+export default function AtomCamera({row,t,clouds,contacts,onBond,initialEye=-1}){
   const partner=row.cameraAtoms.base ?? row.cameraAtoms.nucleophile;
   const [eye,setEye]=useState(initialEye), [aim,setAim]=useState(initialEye===row.cameraAtoms.target?partner:row.cameraAtoms.target);
   const [resetKey,reset]=useState(0);
@@ -258,6 +271,6 @@ export default function AtomCamera({row,t,clouds,contacts,initialEye=-1}){
     <label>Zoom · {zoom.toFixed(1)}×<input type="range" min=".5" max="4" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)}/></label>
     {eye>=0 && <button onClick={()=>changeEye(-1)}>Exit atom POV</button>}
     {eye>=0 && <button onClick={()=>reset(n=>n+1)}>Face target</button>}
-  </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts,resetKey}} onPick={changeEye}/>
+  </div><Scene {...{row,t,eye,aim,zoom,clouds,contacts,resetKey,onBond}} onPick={changeEye}/>
   <small>{eye<0?"Click an atom to enter its POV. Drag to orbit. Right-drag to pan. Scroll or pinch to zoom.":"Hold the joystick to look around. Release it to stop. Click another atom to switch POV."}</small></>;
 }

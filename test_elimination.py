@@ -15,6 +15,17 @@ def connected(frame, a, b):
 
 
 class MechanismTests(unittest.TestCase):
+    def test_spectator_multiple_bonds_in_animation_indices(self):
+        result=calculate(dict(substrate="BrCCc1ccccc1",mechanism="Automatic",temperature="Normal",
+                              solvent="DMSO",strength="strong",nucleophile="Cyanide"))
+        row=next(r for r in result["rows"] if r["family"]=="SN2")
+        self.assertEqual(sorted(order for _,_,order in row["multipleBonds"]),[1.5]*6+[3])
+        for i,j,order in row["multipleBonds"]:
+            for frame in (row["frames"][0],row["frames"][-1]):
+                self.assertTrue(connected(frame,i,j))
+                if order==3:
+                    self.assertEqual({frame[0][k].rstrip("+-") for k in (i,j)},{"C","N"})
+
     def test_bromobutane_regioisomer_connectivity_and_transfer(self):
         for mechanism in ("E1","E2"):
             with self.subTest(mechanism=mechanism):

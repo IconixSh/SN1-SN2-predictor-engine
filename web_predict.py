@@ -107,6 +107,11 @@ def calculate(data):
                     row["cameraAtoms"]["migrating atom"] = track.group
                 row["teachingPoints"] = track.teaching_points()
             row["radii"] = track.radii.tolist()
+            row["multipleBonds"] = [
+                [bond.GetBeginAtomIdx()+offset, bond.GetEndAtomIdx()+offset, bond.GetBondTypeAsDouble()]
+                for fragment, offset in ((mol,0),(reagent,track.offset))
+                for bond in fragment.GetBonds() if bond.GetBondTypeAsDouble()>1
+            ]
             for i in range(101):
                 atoms, xyz, bonds, partial, contacts, note, *extra = track.frame(i/100)
                 row["frames"].append([atoms, xyz.round(3).tolist(), bonds, partial, contacts, note, *extra])

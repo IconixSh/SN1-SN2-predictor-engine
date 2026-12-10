@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import Builder from "./builder";
 import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
+import {bondFrame,pairKey,reactionBonds} from "./reaction-bonds.mjs";
 import dynamic from "next/dynamic";
 const AtomCamera = dynamic(() => import("./atom-camera"), {ssr:false});
 const StereoDemo = dynamic(() => import("./stereo-demo"), {ssr:false});
+const BondInspector = dynamic(() => import("./bond-inspector"), {ssr:false});
 
 const initial = {substrate:"CCBr", nucleophile:"Hydroxide", solvent:"DMSO", strength:"strong", temperature:"Normal"};
 const options = {
@@ -15,7 +17,7 @@ const options = {
 };
 const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
 
-function Model({frame,radii,clouds,contacts,onPick,point,aromaticStrokes}) {
+function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes}) {
   const [angle,rotate] = useState([.55,-.2]);
   const pointer = useRef(null);
   const [atoms, coords, bonds, partial, near] = frame;
@@ -35,10 +37,12 @@ function Model({frame,radii,clouds,contacts,onPick,point,aromaticStrokes}) {
     onKeyDown={e=>{if(e.key.startsWith("Arrow")){e.preventDefault();rotate(([x,y])=>[x+({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0),y+({ArrowUp:-.12,ArrowDown:.12}[e.key]||0)]);}}}
     onPointerDown={e=>{
       if(e.button!==0 || !e.isPrimary){pointer.current=null;return;}
-      pointer.current={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,atom:e.target.closest("[data-atom]")?.dataset.atom,drag:false};
+      pointer.current={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,atom:e.target.closest("[data-atom]")?.dataset.atom,
+        bond:e.target.closest("[data-bond]")?.dataset.bond,drag:false};
       e.currentTarget.setPointerCapture(e.pointerId);
     }}
-    onPointerUp={()=>{const g=pointer.current;pointer.current=null;if(g && !g.drag && g.atom!==undefined)onPick(Number(g.atom));}}
+    onPointerUp={()=>{const g=pointer.current;pointer.current=null;if(!g||g.drag)return;
+      if(g.atom!==undefined)onPick(Number(g.atom));else if(g.bond)onBond(g.bond.split("-").map(Number));}}
     onLostPointerCapture={()=>pointer.current=null}
     onPointerMove={e=>{const g=pointer.current;if(!g)return;
       if(Math.hypot(e.clientX-g.startX,e.clientY-g.startY)>4)g.drag=true;
@@ -48,13 +52,13 @@ function Model({frame,radii,clouds,contacts,onPick,point,aromaticStrokes}) {
     <g>{bonds.map((b,i)=>line(b,i,"#74848a",3))}</g>
     {aromaticSegments(coords,aromaticStrokes).map((edge,i)=>{
       const [a,b]=edge.map(project);
-      return <line key={"aromatic"+i} className="aromaticBond" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#52625e" strokeWidth="2.4"/>;
+      return <line key={"aromatic"+i} className="aromaticBond pickBond" data-bond={pairKey(...aromaticStrokes[i])} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#52625e" strokeWidth="2.4"/>;
     })}
     <g>{partial.map((b,i)=>line(b,i,"#a66d2f",1+3*b[2],"5 3"))}</g>
     {(frame[6]||[]).map(([a,b,order])=>{
       const [x,y]=points[a], [u,v]=points[b], len=Math.hypot(u-x,v-y)||1;
       const dx=(y-v)*5/len, dy=(u-x)*5/len;
-      return <line key={a+"-"+b} x1={x+dx} y1={y+dy} x2={u+dx} y2={v+dy}
+      return <line key={a+"-"+b} className="pickBond" data-bond={pairKey(a,b)} x1={x+dx} y1={y+dy} x2={u+dx} y2={v+dy}
         stroke="#527179" strokeWidth={2.4} opacity={order} strokeDasharray={order<.999?"4 3":undefined}/>;
     })}
     {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
@@ -63,6 +67,8 @@ function Model({frame,radii,clouds,contacts,onPick,point,aromaticStrokes}) {
       const a=project(from), b=project(to);
       return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#08796b" strokeWidth="2" markerEnd="url(#attack-tip)"/>;
     })}
+    {[...bonds,...partial].map(([a,b])=><line key={pairKey(a,b)} data-bond={pairKey(a,b)} className="pickBond"
+      x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke="transparent" strokeWidth="10"/>)}
     {order.map(i=><g key={i} data-atom={i} style={{cursor:"pointer"}}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
     {point && <text x={points[point.center][0]+10} y={points[point.center][1]-10} fontWeight="bold">{point.label}</text>}
   </svg>;
@@ -73,6 +79,14 @@ function Results({result}){
   const [clouds,setClouds]=useState(true),[contacts,setContacts]=useState(true);
   const [detail,showDetail]=useState(null);
   const row=result.rows[index], frame=row?.frames[t];
+  const [inspection,inspect]=useState(null);
+  const catalog=useMemo(()=>reactionBonds(row),[row]);
+  const geometry=useMemo(()=>inspection!==null && catalog && frame?bondFrame(catalog,frame):null,[inspection,catalog,frame]);
+  function inspectPair(pair){
+    const i=pair ? catalog.indices.get(pairKey(...pair)) : 0;
+    if(i!==undefined){play(false);inspect(i);}
+  }
+  function closeInspector(){play(false);inspect(null);}
   const point=row?.teachingPoints?.find(p=>p.frame===t);
   useEffect(()=>{
     if(!playing)return;
@@ -100,6 +114,7 @@ function Results({result}){
     }).catch(()=>{});
   }
   function closeCamera(){
+    inspect(null);
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
     dialog.current?.close();
     setImmersive(false);
@@ -113,14 +128,17 @@ function Results({result}){
     return ()=>document.removeEventListener("fullscreenchange",onFullscreen);
   },[immersive]);
   function togglePlayback(){
-    if(!immersive)openCamera();
+    if(!immersive && inspection===null)openCamera();
     if(t===100)seek(0);
     play(!playing);
   }
   const structures = row && <div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>;
+  const timeline=<div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>;
+  const inspector=geometry && <BondInspector geometry={geometry} initialBond={inspection} onClose={closeInspector} timeline={<>{timeline}{caption}</>}/>;
   const controls = <>
     {row?.aromaticStrokes?.length>0 && <small>{aromaticCaption}</small>}
-    <div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>
+    {timeline}
+    <div><button onClick={()=>inspectPair(null)}>Inspect bond orbitals</button> <small>Click a bond to pause and inspect its overlap.</small></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
   </>;
   const caveat="These percentages are relative model weights. Only experiments under the stated conditions can establish actual product proportions. Different mechanisms can give the same product.";
@@ -139,16 +157,16 @@ function Results({result}){
     {row.percent!=null && <>{percentButton("path","Selected pathway share",row.percent)}
       {detail==="path" && <aside className="teachingPoint" role="status"><strong>Why this pathway gets this share</strong><p>{row.explanation}</p></aside>}</>}
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
-    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes}/>
+    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} onBond={inspectPair} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes}/>
     {controls}
     <button onClick={()=>openCamera()}>Explore fullscreen</button>
     <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
       {immersive && <div className="cinemaLayout">
         <div className="toolbar"><h2>{row.path}</h2><button onClick={closeCamera}>Exit fullscreen</button></div>
-        <AtomCamera initialEye={initialEye} row={row} t={t} clouds={clouds} contacts={contacts}/>
-        {controls}{caption}
+        <AtomCamera initialEye={initialEye} row={row} t={t} clouds={clouds} contacts={contacts} onBond={inspectPair}/>
+        {controls}{caption}{inspector}
       </div>}
-    </dialog>
+    </dialog>{!immersive && inspector}
     {caption}<small>Drag to rotate. Blue halos represent approximate cloud extent. Red lines indicate possible steric repulsion. Time is illustrative.</small></>:<>{structures}<p>{row.geometryNote || "3D coordinates are unavailable for this pathway."} Its reactant and product are shown in 2D.</p></>}
     <footer><code>{row.smiles}</code><a href={row.image} download="product.svg">Save product image</a><a download="predictions.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("pathway,product_smiles,model_share_percent\n"+result.rows.map(r=>[r.path,r.smiles,r.percent].join(",")).join("\n"))}>Export CSV</a></footer></>:<p>No products predicted for these inputs.</p>}</>;
 }
