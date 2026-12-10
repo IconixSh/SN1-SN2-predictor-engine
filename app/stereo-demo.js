@@ -1,13 +1,16 @@
 "use client";
 import {useEffect, useRef, useState} from "react";
 import {createOpticsScene} from "./optics-scene";
+import dynamic from "next/dynamic";
+const BondInspector=dynamic(()=>import("./bond-inspector"),{ssr:false});
 
 export default function StereoDemo() {
   const host=useRef(null), scene=useRef(null);
   const [conformer,setConformer]=useState("cis"), [angle,setAngle]=useState(0);
   const [close,setClose]=useState(false), [playing,setPlaying]=useState(false);
+  const [inspection,inspect]=useState(null);
   useEffect(()=>{
-    scene.current=createOpticsScene(host.current);
+    scene.current=createOpticsScene(host.current,inspect);
     setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     return ()=>{scene.current.dispose();scene.current=null;};
   },[]);
@@ -30,12 +33,14 @@ export default function StereoDemo() {
       </div>
       <div className="opticsActions">
         <button onClick={()=>setClose(!close)}>{close?"Return to optical bench":"Inspect molecule"}</button>
+        {close && <button onClick={()=>inspect({index:0,geometry:scene.current.geometry()})}>Inspect bond orbitals</button>}
         {!close && <button onClick={()=>setPlaying(!playing)}>{playing?"Pause light":"Play light"}</button>}
         <small>Drag to orbit · Scroll or pinch to zoom</small>
       </div>
       <p className="opticsLegend">{close?
-        "Carbon is slate, oxygen is red and hydrogen is ivory. The paired sticks mark the carbonyl double bond.":
+        "Carbon is slate, oxygen is red and hydrogen is ivory. Click either stick of the carbonyl double bond to inspect its σ and π overlap.":
         "Lamp → polarizer → methyl formate solution → analyzer → screen. The gold wave traces the electric field. The molecule in the cell is enlarged."}</p>
+      {inspection && <BondInspector geometry={inspection.geometry} initialBond={inspection.index} onClose={()=>inspect(null)}/>}
     </div>
     <div className="opticsControls">
       <fieldset><legend>Molecular conformation</legend>

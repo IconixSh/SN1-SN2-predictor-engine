@@ -69,7 +69,7 @@ export default function Builder({useMolecule}){
   }
   const atomOptions=mol?.atoms.map((a,i)=><option key={i} value={i}>{a.symbol} {i+1}</option>);
   return <section className="builder"><h2>Structure</h2>
-    <p>Drop an atom or group onto a colored atom to attach it. Drop on open space to use the selected site. Drag the model to rotate.</p>
+    <p>Drop an atom or group onto a colored atom to attach it. Drop on open space to use the selected site. Drag to rotate, or click a bond to inspect its orbitals.</p>
     <div className="builderLayout"><div className="drawingArea" aria-busy={busy}>
       {mol && <BuilderModel {...{mol,anchor,select,attach,busy}}/>}
       {busy && <small role="status">Updating model…</small>}

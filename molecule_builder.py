@@ -131,6 +131,8 @@ def build(data):
         symbols, points, _ = model(mol)
         explicit = Chem.AddHs(mol)
         geometry = dict(symbols=symbols, positions=points.round(4).tolist(), aromaticStrokes=aromatic_strokes(mol),
+                        hybridization=[str(atom.GetHybridization()) for atom in explicit.GetAtoms()],
+                        conjugatedBonds=[b.GetIdx() for b in explicit.GetBonds() if b.GetIsConjugated()],
                         bonds=[[b.GetBeginAtomIdx(), b.GetEndAtomIdx(), b.GetBondTypeAsDouble()]
                                for b in explicit.GetBonds()])
     except (RuntimeError, ValueError):

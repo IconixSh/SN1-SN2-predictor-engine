@@ -29,6 +29,14 @@ class BuilderGeometryTests(unittest.TestCase):
             with self.subTest(shape=shape,n=n),self.assertRaises(ValueError):
                 edit([{"scaffold":shape,"count":n}])
 
+    def test_orbital_labels_follow_selected_bond(self):
+        for order,hybrid in [(1,"SP3"),(2,"SP2"),(3,"SP")]:
+            with self.subTest(order=order):
+                geometry=build({"actions":[{"anchor":0,"item":"C","order":order}]})["geometry"]
+                self.assertEqual(geometry["hybridization"][:2],[hybrid,hybrid])
+                self.assertEqual(len(geometry["hybridization"]),len(geometry["positions"]))
+                self.assertEqual(geometry["bonds"][0],[0,1,order])
+
     def test_replacement_undo_and_selected_site(self):
         actions=[{"anchor":0,"item":"Br","order":1},{"scaffold":"chain","count":3},
                  {"anchor":1,"item":"Hydroxyl","order":1}]

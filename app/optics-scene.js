@@ -18,38 +18,49 @@ function bond(group, start, end, material, radius=.075) {
 function methylFormate() {
   const molecule = new THREE.Group(), methyl = new THREE.Group();
   const colors = {C:0x526271,O:0xd45341,H:0xf1ece0};
+  const atoms=[], symbols=[], bonds=[];
   function atom(parent, symbol, position) {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(symbol==="H"?.22:.34,16,12),
       new THREE.MeshPhongMaterial({color:colors[symbol]}));
     mesh.position.copy(position);
-    parent.add(mesh);
+    parent.add(mesh);atoms.push(mesh);symbols.push(symbol);
   }
   const stick = new THREE.MeshPhongMaterial({color:0xa9b2ac});
   const carbon = V(0,0,0), oxygen = V(-.60,1.05,0), bridge = V(1.34,0,0);
   const formylH = V(-.55,-.95,0);
   atom(molecule,"C",carbon); atom(molecule,"O",oxygen);
   atom(molecule,"O",bridge); atom(molecule,"H",formylH);
-  for (const offset of [-.12,.12]) {
-    const across=V(.87,.5,0).multiplyScalar(offset);
-    bond(molecule,carbon.clone().add(across),oxygen.clone().add(across),stick,.055);
+  function connect(parent,a,b,start,end,order=1){
+    const index=bonds.push([a,b,order])-1;
+    for(const offset of order===2?[-.12,.12]:[0]){
+      const across=V(.87,.5,0).multiplyScalar(offset);
+      const mesh=bond(parent,start.clone().add(across),end.clone().add(across),stick,order===2?.055:.075);
+      mesh.userData.bond=index;
+    }
   }
-  bond(molecule,carbon,bridge,stick); bond(molecule,carbon,formylH,stick);
+  connect(molecule,0,1,carbon,oxygen,2);
+  connect(molecule,0,2,carbon,bridge);connect(molecule,0,3,carbon,formylH);
   // O=C–O–C lies in the xy plane. Rotate only the methoxy end about the C–O axis.
   methyl.position.copy(bridge);
   molecule.add(methyl);
   const methylC = V(.60,1.30,0), axis = methylC.clone().normalize();
   const perp = V(-axis.y,axis.x,0);
-  atom(methyl,"C",methylC); bond(methyl,V(0,0,0),methylC,stick);
+  atom(methyl,"C",methylC);connect(methyl,2,4,V(0,0,0),methylC);
   for (const phase of [0,120,240]) {
     const h = methylC.clone().addScaledVector(axis,1.09/3)
       .addScaledVector(perp,1.09*Math.sqrt(8/9)*Math.cos(phase*rad));
     h.z += 1.09*Math.sqrt(8/9)*Math.sin(phase*rad);
-    atom(methyl,"H",h); bond(methyl,methylC,h,stick,.055);
+    atom(methyl,"H",h);connect(methyl,4,atoms.length-1,methylC,h);
   }
-  return {molecule,methyl};
+  function geometry(){
+    const positions=atoms.map(atom=>molecule.worldToLocal(atom.getWorldPosition(V(0,0,0))).toArray());
+    return {symbols,positions,bonds,conjugatedBonds:[0,1],
+      hybridization:["SP2","SP2","SP2",null,"SP3",null,null,null]};
+  }
+  return {molecule,methyl,geometry};
 }
 
-export function createOpticsScene(host) {
+export function createOpticsScene(host,onBond) {
   let renderer;
   try {
     renderer=new THREE.WebGLRenderer({antialias:true});
@@ -113,9 +124,30 @@ export function createOpticsScene(host) {
   for(const angle of [0,55,112]) wave(-4.78,-3,true,false,angle*rad);
   wave(-3,3,false,false); wave(3,4.92,false,true);
 
-  const {molecule,methyl}=methylFormate();
+  const {molecule,methyl,geometry}=methylFormate();
   molecule.scale.setScalar(.23); molecule.position.x=-.14; scene.add(molecule);
   let angle=0, close=false, running=false, phase=0, frame=0, previous=0;
+  const surface=renderer.domElement;
+  let press=null;
+  function down(event){
+    press=close && event.isPrimary && event.button===0 ? [event.clientX,event.clientY] : null;
+  }
+  function move(event){
+    if(press && Math.hypot(event.clientX-press[0],event.clientY-press[1])>4)press=null;
+  }
+  function release(event){
+    move(event);
+    if(!press)return;
+    press=null;
+    const rect=surface.getBoundingClientRect();
+    const cursor=new THREE.Vector2(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);
+    const ray=new THREE.Raycaster();ray.setFromCamera(cursor,camera);
+    const [hit]=ray.intersectObject(molecule,true);
+    const index=hit?.object.userData.bond;
+    if(index!==undefined)onBond({index,geometry:geometry()});
+  }
+  surface.addEventListener("pointerdown",down);surface.addEventListener("pointermove",move);
+  surface.addEventListener("pointerup",release);
   const render=()=>renderer.render(scene,camera);
   orbit.addEventListener("change",render);
   function drawLight() {
@@ -156,6 +188,7 @@ export function createOpticsScene(host) {
   });
   resize.observe(host);
   return {
+    geometry,
     conformer(value){methyl.rotation.x=value==="cis"?0:Math.PI;render();},
     analyzer(value){angle=value;drawLight();},
     focus(value){close=value;bench.visible=!close;fit();playback();},
@@ -166,6 +199,8 @@ export function createOpticsScene(host) {
       camera.position.copy(orbit.target).add(offset.normalize().multiplyScalar(distance));orbit.update();render();
     },
     dispose(){
+      surface.removeEventListener("pointerdown",down);surface.removeEventListener("pointermove",move);
+      surface.removeEventListener("pointerup",release);
       cancelAnimationFrame(frame);resize.disconnect();orbit.dispose();
       const materials=new Set(), geometries=new Set();
       scene.traverse(obj=>{if(obj.geometry)geometries.add(obj.geometry);if(obj.material)materials.add(obj.material);});
