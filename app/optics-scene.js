@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 
+import structures from "./menthol-geometry.json";
+import {sampleAngle,transmissionAmplitude} from "./polarimetry.mjs";
+
 const V = (x,y,z) => new THREE.Vector3(x,y,z);
 const beamColor = 0xffce72;
 const rad = Math.PI/180;
@@ -15,49 +18,36 @@ function bond(group, start, end, material, radius=.075) {
   return mesh;
 }
 
-function methylFormate() {
-  const molecule = new THREE.Group(), methyl = new THREE.Group();
-  const colors = {C:0x526271,O:0xd45341,H:0xf1ece0};
-  const atoms=[], symbols=[], bonds=[];
-  function atom(parent, symbol, position) {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(symbol==="H"?.22:.34,16,12),
-      new THREE.MeshPhongMaterial({color:colors[symbol]}));
-    mesh.position.copy(position);
-    parent.add(mesh);atoms.push(mesh);symbols.push(symbol);
+// The two MMFF-relaxed chair models share atom indices. Only the
+// configuration at the hydroxyl-bearing carbon changes between samples.
+function mentholModel(){
+  const molecule=new THREE.Group();
+  const {symbols,bonds}=structures;
+  const sphere=new THREE.SphereGeometry(1,16,12);
+  const sticks=new THREE.CylinderGeometry(.065,.065,1,10);
+  const stick=new THREE.MeshPhongMaterial({color:0xa9b2ac});
+  const colors={C:0x526271,O:0xd45341,H:0xf1ece0};
+  const materials=Object.fromEntries(Object.entries(colors).map(([key,color])=>[key,new THREE.MeshPhongMaterial({color})]));
+  const atoms=symbols.map(symbol=>{
+    const atom=new THREE.Mesh(sphere,materials[symbol]);
+    atom.scale.setScalar(symbol==="H"?.22:.34);molecule.add(atom);return atom;
+  });
+  const links=bonds.map((_,i)=>{
+    const mesh=new THREE.Mesh(sticks,stick);
+    mesh.userData.bond=i;molecule.add(mesh);return mesh;
+  });
+  let positions;
+  function select(id){
+    positions=structures[id];
+    atoms.forEach((atom,i)=>atom.position.fromArray(positions[i]));
+    bonds.forEach(([a,b],i)=>{
+      const start=atoms[a].position,end=atoms[b].position,axis=end.clone().sub(start);
+      links[i].position.copy(start).lerp(end,.5);links[i].scale.y=axis.length();
+      links[i].quaternion.setFromUnitVectors(V(0,1,0),axis.normalize());
+    });
   }
-  const stick = new THREE.MeshPhongMaterial({color:0xa9b2ac});
-  const carbon = V(0,0,0), oxygen = V(-.60,1.05,0), bridge = V(1.34,0,0);
-  const formylH = V(-.55,-.95,0);
-  atom(molecule,"C",carbon); atom(molecule,"O",oxygen);
-  atom(molecule,"O",bridge); atom(molecule,"H",formylH);
-  function connect(parent,a,b,start,end,order=1){
-    const index=bonds.push([a,b,order])-1;
-    for(const offset of order===2?[-.12,.12]:[0]){
-      const across=V(.87,.5,0).multiplyScalar(offset);
-      const mesh=bond(parent,start.clone().add(across),end.clone().add(across),stick,order===2?.055:.075);
-      mesh.userData.bond=index;
-    }
-  }
-  connect(molecule,0,1,carbon,oxygen,2);
-  connect(molecule,0,2,carbon,bridge);connect(molecule,0,3,carbon,formylH);
-  // O=C–O–C lies in the xy plane. Rotate only the methoxy end about the C–O axis.
-  methyl.position.copy(bridge);
-  molecule.add(methyl);
-  const methylC = V(.60,1.30,0), axis = methylC.clone().normalize();
-  const perp = V(-axis.y,axis.x,0);
-  atom(methyl,"C",methylC);connect(methyl,2,4,V(0,0,0),methylC);
-  for (const phase of [0,120,240]) {
-    const h = methylC.clone().addScaledVector(axis,1.09/3)
-      .addScaledVector(perp,1.09*Math.sqrt(8/9)*Math.cos(phase*rad));
-    h.z += 1.09*Math.sqrt(8/9)*Math.sin(phase*rad);
-    atom(methyl,"H",h);connect(methyl,4,atoms.length-1,methylC,h);
-  }
-  function geometry(){
-    const positions=atoms.map(atom=>molecule.worldToLocal(atom.getWorldPosition(V(0,0,0))).toArray());
-    return {symbols,positions,bonds,conjugatedBonds:[0,1],
-      hybridization:["SP2","SP2","SP2",null,"SP3",null,null,null]};
-  }
-  return {molecule,methyl,geometry};
+  select("neomenthol");
+  return {molecule,select,geometry:()=>({symbols,bonds,positions,hybridization:symbols.map(s=>s==="H"?null:"SP3")})};
 }
 
 export function createOpticsScene(host,onBond) {
@@ -101,6 +91,12 @@ export function createOpticsScene(host,onBond) {
   box(-5.16,0,0,.62,.98,1.06,base); box(-4.82,0,0,.06,.52,.55,glow);
   filter(-3);
   const analyzer=filter(3);
+  const axisMark=new THREE.MeshBasicMaterial({color:0x77dacf});
+  bond(analyzer,V(.08,-.98,0),V(.08,.98,0),axisMark,.046);
+  for(let i=0;i<12;i++){
+    const t=i*Math.PI/6;
+    bond(bench,V(3,.99*Math.cos(t),.99*Math.sin(t)),V(3,1.08*Math.cos(t),1.08*Math.sin(t)),hardware,.018);
+  }
   for (const x of [-1.18,1.18]) ring(x,.7);
   const cell=new THREE.Mesh(new THREE.CylinderGeometry(.69,.69,2.36,40,1,true),
     new THREE.MeshBasicMaterial({color:0x9ddddd,transparent:true,opacity:.15,depthWrite:false,side:THREE.DoubleSide}));
@@ -124,9 +120,9 @@ export function createOpticsScene(host,onBond) {
   for(const angle of [0,55,112]) wave(-4.78,-3,true,false,angle*rad);
   wave(-3,3,false,false); wave(3,4.92,false,true);
 
-  const {molecule,methyl,geometry}=methylFormate();
-  molecule.scale.setScalar(.23); molecule.position.x=-.14; scene.add(molecule);
-  let angle=0, close=false, running=false, phase=0, frame=0, previous=0;
+  const {molecule,select,geometry}=mentholModel();
+  molecule.scale.setScalar(.16); scene.add(molecule);
+  let angle=0, rotation=sampleAngle("neomenthol"), close=false, running=false, phase=0, frame=0, previous=0;
   const surface=renderer.domElement;
   let press=null;
   function down(event){
@@ -151,14 +147,18 @@ export function createOpticsScene(host,onBond) {
   const render=()=>renderer.render(scene,camera);
   orbit.addEventListener("change",render);
   function drawLight() {
-    const amplitude=Math.cos(angle*rad);
-    analyzer.rotation.x=angle*rad;
+    const amplitude=transmissionAmplitude(angle,rotation);
+    analyzer.rotation.x=-angle*rad;
     spotMaterial.opacity=amplitude**2;
     for(const {line,vertices,x0,x1,beforeFilter,afterAnalyzer,orientation} of waves){
-      const tilt=afterAnalyzer?angle*rad:orientation;
+
       line.visible=!afterAnalyzer || Math.abs(amplitude)>1e-6;
       for(let i=0;i<vertices.count;i++){
         const x=x0+(x1-x0)*i/(vertices.count-1);
+        // From the detector, looking toward the source, +y is up and -z
+        // is right. Positive optical rotation is clockwise in that view.
+        const fraction=THREE.MathUtils.clamp((x+1.18)/2.36,0,1);
+        const tilt=beforeFilter?orientation:-(afterAnalyzer?angle:rotation*fraction)*rad;
         const value=.31*(afterAnalyzer?amplitude:1)*Math.sin(6*x-phase+(beforeFilter?orientation*2:0));
         vertices.setXYZ(i,x,value*Math.cos(tilt),value*Math.sin(tilt));
       }
@@ -176,7 +176,7 @@ export function createOpticsScene(host,onBond) {
   }
   function fit() {
     orbit.target.set(0,0,0);
-    const distance=(close?1.7:12.8)/Math.min(1.35,camera.aspect);
+    const distance=(close?2.3:12.8)/Math.min(1.35,camera.aspect);
     camera.position.copy(close?V(.15,.13,1):V(-.34,.32,1)).normalize().multiplyScalar(distance*1.66);
     orbit.update(); render();
   }
@@ -189,7 +189,7 @@ export function createOpticsScene(host,onBond) {
   resize.observe(host);
   return {
     geometry,
-    conformer(value){methyl.rotation.x=value==="cis"?0:Math.PI;render();},
+    sample(id){select(id);rotation=sampleAngle(id);drawLight();},
     analyzer(value){angle=value;drawLight();},
     focus(value){close=value;bench.visible=!close;fit();playback();},
     play(value){running=value;playback();},

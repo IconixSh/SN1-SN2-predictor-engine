@@ -134,11 +134,14 @@ function Results({result}){
   }
   const structures = row && <div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>;
   const timeline=<div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>;
-  const inspector=geometry && <BondInspector geometry={geometry} initialBond={inspection} onClose={closeInspector} timeline={<>{timeline}{caption}</>}/>;
+  const transition=row?.family==="SN2"?row.teachingPoints?.[0]:null;
+  const inspector=geometry && <BondInspector geometry={geometry} initialBond={inspection} onClose={closeInspector} timeline={<>{timeline}
+    {transition && <button disabled={t===transition.frame} onClick={()=>{play(false);seek(transition.frame);}}>Jump to transition state</button>}
+    {caption}</>}/>;
   const controls = <>
     {row?.aromaticStrokes?.length>0 && <small>{aromaticCaption}</small>}
     {timeline}
-    <div><button onClick={()=>inspectPair(null)}>Inspect bond orbitals</button> <small>Click a bond to pause and inspect its overlap.</small></div>
+    <div><button onClick={()=>inspectPair(null)}>{transition?"Compare SN2 overlaps":"Inspect bond orbitals"}</button> <small>Click a bond to pause and inspect its overlap.</small></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
   </>;
   const caveat="These percentages are relative model weights. Only experiments under the stated conditions can establish actual product proportions. Different mechanisms can give the same product.";

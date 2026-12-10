@@ -30,7 +30,8 @@ export function reactionBonds(row){
     return {key,bond:[a,b,order],sigmaChange,pi,length};
   });
   entries.sort((a,b)=>Number(!!(b.pi||b.sigmaChange))-Number(!!(a.pi||a.sigmaChange)));
-  return {entries,bonds:entries.map(e=>e.bond),indices:new Map(entries.map((e,i)=>[e.key,i])),
+  const changing=entries.flatMap((entry,i)=>entry.pi||entry.sigmaChange?[i]:[]);
+  return {entries,changing,roles:row.cameraAtoms??{},bonds:entries.map(e=>e.bond),indices:new Map(entries.map((e,i)=>[e.key,i])),
     symbols:first[0].map(s=>s.replace(/[+-]/g,""))};
 }
 

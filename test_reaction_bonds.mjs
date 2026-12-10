@@ -10,6 +10,7 @@ test("trajectory pairs retain their identity as sigma and pi overlaps change",()
   const frames=[frame([[0,2]],[],[]),frame([],[[2,0,.4],[5,0,.6]],[[0,1,.6]]),
     frame([[0,5]],[],[[0,1,1]])];
   const catalog=reactionBonds({frames,multipleBonds:[[3,4,3]]});
+  assert.deepEqual(catalog.changing.map(i=>catalog.entries[i].key).sort(),["0-1","0-2","0-5"]);
   const state=(a,b,t)=>bondFrame(catalog,frames[t]).strengths[catalog.indices.get(pairKey(a,b))];
   assert.equal(catalog.indices.has(pairKey(1,5)),false);
   assert.equal(catalog.bonds[catalog.indices.get("3-4")][2],3);
