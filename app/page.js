@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import Builder from "./builder";
+import RoutePlanner from "./route-planner";
 import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
 import {bondFrame,pairKey,reactionBonds} from "./reaction-bonds.mjs";
 import dynamic from "next/dynamic";
@@ -17,7 +18,7 @@ const options = {
 };
 const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
 
-function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes}) {
+function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes,sites}) {
   const [angle,rotate] = useState([.55,-.2]);
   const pointer = useRef(null);
   const [atoms, coords, bonds, partial, near] = frame;
@@ -70,8 +71,24 @@ function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes}
     {[...bonds,...partial].map(([a,b])=><line key={pairKey(a,b)} data-bond={pairKey(a,b)} className="pickBond"
       x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke="transparent" strokeWidth="10"/>)}
     {order.map(i=><g key={i} data-atom={i} style={{cursor:"pointer"}}><circle cx={points[i][0]} cy={points[i][1]} r={atoms[i]==="H"?4:10} fill={colors[atoms[i].replace(/[+-]/g,"")]||"#555"}/>{atoms[i]!=="H"&&<text x={points[i][0]} y={points[i][1]+4} textAnchor="middle" fontSize="11" fill="white">{atoms[i]}</text>}</g>)}
+    {sites?.base!==undefined && [[sites.target,"β-H"],[sites.base,"Base"]].map(([i,label])=><g key={label} pointerEvents="none">
+      <circle cx={points[i][0]} cy={points[i][1]} r={label==="β-H"?6:12} fill="none" stroke="#ab5300" strokeWidth="2"/>
+      <text x={points[i][0]+7} y={points[i][1]-8} className="transferLabel">{label}</text></g>)}
     {point && <text x={points[point.center][0]+10} y={points[point.center][1]-10} fontWeight="bold">{point.label}</text>}
   </svg>;
+}
+
+function ProtonTransfer({frame,sites}){
+  const h=sites.target,base=sites.base;
+  const weight=other=>{
+    const connects=([a,b])=>(a===h&&b===other)||(a===other&&b===h);
+    return frame[2].some(connects)?1:frame[3].find(connects)?.[2]??0;
+  };
+  const accepted=weight(base);
+  return <div className="protonTransfer"><strong>β-H transfer</strong>
+    <label>Cβ–H <meter min="0" max="1" value={weight(sites["beta carbon"])}/></label>
+    <label>Base–H <meter min="0" max="1" value={accepted}/></label>
+    <span>{accepted===1?"The conjugate acid holds the β-hydrogen.":accepted===0?"The β-hydrogen is bonded to carbon.":"The base accepts the β-hydrogen as the C–H bond breaks."}</span></div>;
 }
 
 function Results({result}){
@@ -141,6 +158,7 @@ function Results({result}){
   const controls = <>
     {row?.aromaticStrokes?.length>0 && <small>{aromaticCaption}</small>}
     {timeline}
+    {frame && row.cameraAtoms?.base!==undefined && <ProtonTransfer frame={frame} sites={row.cameraAtoms}/>}
     <div><button onClick={()=>inspectPair(null)}>{transition?"Compare SN2 overlaps":"Inspect bond orbitals"}</button> <small>Click a bond to pause and inspect its overlap.</small></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
   </>;
@@ -160,7 +178,7 @@ function Results({result}){
     {row.percent!=null && <>{percentButton("path","Selected pathway share",row.percent)}
       {detail==="path" && <aside className="teachingPoint" role="status"><strong>Why this pathway gets this share</strong><p>{row.explanation}</p></aside>}</>}
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
-    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} onBond={inspectPair} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes}/>
+    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} onBond={inspectPair} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes} sites={row.cameraAtoms}/>
     {controls}
     <button onClick={()=>openCamera()}>Explore fullscreen</button>
     <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
@@ -188,9 +206,10 @@ export default function Page(){
   }
   const bromoethane=["ccbr","bromoethane"].includes(form.substrate.trim().toLowerCase());
   return <main><header className="masthead"><strong>Reaction Pathway Predictor</strong>
-    <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder","Stereochemistry"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
+    <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder","Stereochemistry","Route planner"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
   <h1>{mode==="Predictor"?"Reaction notebook":mode}</h1>
   {mode==="Stereochemistry" && <StereoDemo/>}
+  {mode==="Route planner" && <RoutePlanner MechanismViewer={Results}/>}
   <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
   <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2","E1","E2"].map(v=><option key={v}>{v}</option>)}</select></label>
   {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?(form.reaction?.startsWith("E")?"Base strength":"Nucleophile strength"):key==="nucleophile"&&form.reaction?.startsWith("E")?"Base":key}<select value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}

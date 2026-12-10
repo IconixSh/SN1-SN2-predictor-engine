@@ -1,0 +1,48 @@
+import unittest
+from unittest.mock import patch
+
+from route_planner import CATALOG, plan
+
+
+def search(start, target, reagents=None, partner="", depth=4):
+    return plan(dict(reactant=start,target=target,partner=partner,depth=depth,
+                     reagents=reagents if reagents is not None else [g["id"] for g in CATALOG]))
+
+
+class RoutePlannerTests(unittest.TestCase):
+    def test_named_multistep_route_has_ordered_animated_intermediates(self):
+        steps=search("bromoethane","ethanoic acid")["steps"]
+        self.assertEqual([s["product"] for s in steps],["CCO","CC=O","CC(=O)O"])
+        self.assertEqual([s["reactant"] for s in steps],["CCBr","CCO","CC=O"])
+        self.assertEqual(steps[0]["mechanism"],"SN2")
+        for s in steps:
+            m=s["animation"]
+            for a,b,_ in m["before"]: self.assertTrue(m["start"][a] and m["start"][b])
+            for a,b,_ in m["after"]: self.assertTrue(m["end"][a] and m["end"][b])
+            self.assertTrue(any(p and q for p,q in zip(m["start"],m["end"])))
+            self.assertNotEqual(m["before"],m["after"])
+
+    def test_partner_reactions(self):
+        for acid,alcohol in [("ethanoic acid","ethanol"),("ethanol","ethanoic acid")]:
+            step,=search(acid,"ethyl ethanoate",["esterification"],alcohol)["steps"]
+            self.assertEqual(len(step["inputSmiles"]),2)
+        step,=search("bromobenzene","biphenyl",["suzuki"],"phenylboronic acid")["steps"]
+        self.assertEqual(len(step["inputSmiles"]),2)
+        self.assertFalse(search("ethanoic acid","ethyl ethanoate",["esterification"])["steps"])
+
+    def test_boundaries_and_unresolved_stereochemistry(self):
+        self.assertFalse(search("bromoethane","ethanoic acid",depth=2)["steps"])
+        self.assertFalse(search("bromoethane","ethanol",["dmp"])["steps"])
+        self.assertFalse(search("CC(=O)CC","C[C@H](O)CC",["borohydride"])["steps"])
+        self.assertIn("already",search("ethanol","CCO")["message"])
+        for reagents in [[],["unknown"]]:
+            with self.assertRaises(ValueError): search("ethanol","ethanal",reagents)
+        with patch("web_predict.urlopen",side_effect=OSError("offline")):
+            with self.assertRaisesRegex(ValueError,"SMILES"):search("unresolved molecule","ethanol")
+
+    def test_elimination_reduction_and_hydrolysis(self):
+        step,=search("2-bromopropane","propene",["ethanolic-base"])["steps"]
+        self.assertEqual(step["mechanism"],"E2")
+        for a,b,reagent in [("propanone","propan-2-ol","borohydride"),("ethyne","ethane","hydrogen"),
+                            ("ethyl ethanoate","ethanol","hydrolysis"),("ethyl ethanoate","ethanoic acid","hydrolysis")]:
+            self.assertEqual(len(search(a,b,[reagent])["steps"]),1)

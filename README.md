@@ -26,6 +26,14 @@ In fullscreen, click an atom to look from its position. **Exit atom POV** return
 
 The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an absolute interpreter path if needed. For a production build, run `npm run build` followed by `npm start` from the repository root, with the Python environment active.
 
+## Plan a reaction route
+
+The **Route planner** searches up to six steps from a starting material to a target using the reagents you enable. Try *bromoethane* to *ethanoic acid*, or supply *ethanol* as the additional reactant for *ethanoic acid* to *ethyl ethanoate*. Common example names and SMILES work offline. Other IUPAC names use OPSIN. Each step includes an atom-mapped, scrubbable heavy-atom bond-change schematic. Supported SN2 and E2 steps can also open the 3D mechanism for the matching product. The library covers substitution, elimination, oxidation, reduction, hydrogenation, esterification and ester hydrolysis. The search enumerates candidate transformations without predicting experimental selectivity.
+
+For carbon–carbon bond formation, try *bromobenzene* to *biphenyl* with *phenylboronic acid* as the partner and the palladium catalyst/carbonate base reagent enabled.
+
+In the elimination viewer, the **β-H** and **Base** labels follow the transferring hydrogen and accepting atom. Scrub the timeline to compare the Cβ–H and Base–H bonds through transfer.
+
 ## Build a substrate
 
 Open **Molecule builder**. Enter a carbon count and start a straight chain (1–80) or a saturated ring (3–80), or select benzene. **Start with** replaces the current molecule. **Attach** adds the chosen chain or ring to the selected atom, or you can drag the Attach button onto another atom. Either operation is one undoable edit. Drag elements or groups from the palette onto a heavy atom in the rotating 3D view. A drop on blank space uses the selected site. You can also select a site and a palette item, then press **Attach**. Drag the background to rotate, use the zoom slider, or hide hydrogens to expose crowded sites. **Close a ring** connects existing atoms. RDKit checks valence before accepting each edit. If 3D coordinates cannot be generated, the builder shows the bond-line structure and retains the site controls.

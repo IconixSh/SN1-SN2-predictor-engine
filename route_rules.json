@@ -1,0 +1,22 @@
+[
+  {"id":"hydroxide","reagent":"Aqueous sodium hydroxide","rules":[
+    {"title":"Replace a primary alkyl halide with hydroxyl","smarts":"[C;X4;H2,H3:1][Cl,Br,I]>>[C:1]O","mechanism":"SN2"}]},
+  {"id":"ethanolic-base","reagent":"Ethanolic potassium hydroxide","rules":[
+    {"title":"Eliminate a β-hydrogen and halide","smarts":"[Cl,Br,I][C;X4:1]!@[C;X4;!H0:2]>>[C:1]=[C:2]","mechanism":"E2"}]},
+  {"id":"dmp","reagent":"Dess–Martin periodinane","rules":[
+    {"title":"Oxidize an alcohol to a carbonyl","smarts":"[C;X4;H1,H2,H3:1][O;H1:2]>>[C:1]=[O:2]"}]},
+  {"id":"borohydride","reagent":"Sodium borohydride, then protonation","rules":[
+    {"title":"Reduce an aldehyde or ketone to an alcohol","smarts":"[C;X3;!$(C(=O)[!#6]);!$(C(=O)=*):1]=[O:2]>>[C:1]-[O:2]"}]},
+  {"id":"aldehyde-oxidation","reagent":"Buffered sodium chlorite","rules":[
+    {"title":"Oxidize an aldehyde to a carboxylic acid","smarts":"[C;H1,H2;!$(C(=O)[!#6]):1]=[O:2]>>[C:1](=[O:2])O"}]},
+  {"id":"hydrogen","reagent":"Hydrogen and palladium on carbon","rules":[
+    {"title":"Hydrogenate an alkene","smarts":"[C:1]=[C:2]>>[C:1]-[C:2]"},
+    {"title":"Hydrogenate an alkyne to an alkane","smarts":"[C:1]#[C:2]>>[C:1]-[C:2]"}]},
+  {"id":"esterification","reagent":"Acid catalyst and the supplied acid or alcohol","rules":[
+    {"title":"Join a carboxylic acid and an alcohol","smarts":"[C;!$(C(=O)(O)[!#6]):1](=[O:2])[O;H1].[C;X4:4][O;H1:5]>>[C:1](=[O:2])[O:5][C:4]"}]},
+  {"id":"suzuki","reagent":"Palladium catalyst and carbonate base","rules":[
+    {"title":"Couple an aryl halide with an arylboronic acid","smarts":"[c:1][Br,I].[c:2]B([OH])[OH]>>[c:1]-[c:2]"}]},
+  {"id":"hydrolysis","reagent":"Aqueous base, then acid workup","rules":[
+    {"title":"Hydrolyze an ester, following the acid fragment","smarts":"[C;!$(C(=O)(O)[!#6]):1](=[O:2])!@O[C;X4]>>[C:1](=[O:2])O"},
+    {"title":"Hydrolyze an ester, following the alcohol fragment","smarts":"[C;!$(C(=O)(O)[!#6])](=O)!@[O:3][C;X4:4]>>[O:3][C:4]"}]}
+]

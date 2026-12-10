@@ -85,7 +85,7 @@ class EliminationTrajectory:
             a.GetFormalCharge() for a in Chem.AddHs(base).GetAtoms()]
         self.links = [(i+self.offset,j+self.offset) for i,j in links]
         self.radii = np.array([Chem.GetPeriodicTable().GetRvdw(a) for a in self.atoms])
-        self.camera_atoms = {"reaction center": self.alpha, "target": self.h,
+        self.camera_atoms = {"reaction center": self.alpha, "target": self.h, "β-hydrogen": self.h,
                              "beta carbon": self.beta, "leaving group": leaving, "base": self.base}
 
     def frame(self,t):

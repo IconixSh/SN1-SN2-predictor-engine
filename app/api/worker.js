@@ -5,7 +5,8 @@ export async function runWorker(script, data) {
   try {
     const result = await new Promise((resolve, reject) => {
       const worker = spawn(process.env.PREDICTOR_PYTHON || "python",
-        [path.resolve(script)], {windowsHide: true, stdio: ["pipe","pipe","ignore"]});
+        [path.resolve(script)], {windowsHide: true, stdio: ["pipe","pipe","ignore"],
+          env:{...process.env,PYTHONIOENCODING:"utf-8"}});
       const chunks = [];
       const timer = setTimeout(() => worker.kill(), 45000);
       worker.stdout.on("data", chunk => chunks.push(chunk));

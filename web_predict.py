@@ -18,11 +18,13 @@ def drawing(mol):
     return "data:image/svg+xml;base64," + base64.b64encode(drawer.GetDrawingText().encode()).decode()
 
 
-def calculate(data):
-    name = data["substrate"].strip()
+def resolve_structure(name):
+    name = name.strip()
     if not 0 < len(name) <= 160:
         raise ValueError("Enter a substrate name or SMILES (up to 160 characters).")
-    mol = Chem.MolFromSmiles(name)
+    parser = Chem.SmilesParserParams()
+    parser.parseName = False
+    mol = Chem.MolFromSmiles(name,parser)
     if mol is None:
         try:
             with urlopen("https://opsin.ch.cam.ac.uk/opsin/" + quote(name, safe="") + ".json", timeout=8) as r:
@@ -31,6 +33,11 @@ def calculate(data):
             raise ValueError("Could not resolve this name. Try entering its SMILES.") from exc
     if mol is None or mol.GetNumAtoms() > 80:
         raise ValueError("Enter a supported molecule with at most 80 heavy atoms.")
+    return mol
+
+
+def calculate(data):
+    mol = resolve_structure(data["substrate"])
     sub_smiles = Chem.MolToSmiles(mol)
     nuc_smiles = FALLBACK_NUCS[data["nucleophile"].lower()]
     solvent, nuc_strength, temp = data["solvent"], data["strength"], data["temperature"]

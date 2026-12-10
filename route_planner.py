@@ -1,0 +1,134 @@
+"""Bounded forward search of isomeric molecular graphs using named reagents."""
+from collections import deque
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+from rdkit import Chem
+from rdkit.Chem import AllChem, rdDepictor
+from molecule_builder import COMMON_NAMES
+from web_predict import drawing, resolve_structure
+
+CATALOG = json.loads(Path(__file__).with_name("route_rules.json").read_text(encoding="utf-8"))
+RULES = [(group, rule, AllChem.ReactionFromSmarts(rule["smarts"]))
+         for group in CATALOG for rule in group["rules"]]
+NAMES = {name: smi for smi, name in COMMON_NAMES.items()}
+NAMES.update({"ethanoic acid":"CC(=O)O", "ethanal":"CC=O", "propanone":"CC(=O)C",
+              "propan-2-one":"CC(=O)C", "propan-1-ol":"CCCO", "propan-2-ol":"CC(O)C",
+              "propanal":"CCC=O", "propanoic acid":"CCC(=O)O", "propene":"CC=C",
+              "ethene":"C=C", "ethyne":"C#C", "ethyl ethanoate":"CCOC(=O)C",
+              "ethyl acetate":"CCOC(=O)C", "2-bromopropane":"CC(Br)C", "1-bromopropane":"CCCBr"})
+NAMES.update({"bromobenzene":"Brc1ccccc1","phenylboronic acid":"OB(O)c1ccccc1",
+              "biphenyl":"c1ccc(-c2ccccc2)cc1"})
+DISPLAY = {Chem.CanonSmiles(smi):name for name,smi in NAMES.items()}
+MAX_VISITED = 500
+
+
+def resolve(value):
+    if not isinstance(value,str) or not 1<=len(value.strip())<=160:
+        raise ValueError("Enter a name or SMILES of up to 160 characters for each molecule.")
+    value=value.strip()
+    mol=resolve_structure(NAMES.get(value.lower(),value))
+    if len(Chem.GetMolFrags(mol))!=1:
+        raise ValueError("Enter one connected molecule per field.")
+    return mol
+
+
+def layout(mol):
+    copy=Chem.Mol(mol)
+    rdDepictor.Compute2DCoords(copy)
+    return copy.GetConformer().GetPositions()[:,:2].copy()
+
+
+def schematic(inputs, product):
+    """Align the endpoint drawings by RDKit reaction atom correspondence."""
+    start=[]; end=[]; symbols=[]; before=[]; after=[]; sources={}
+    for slot,mol in enumerate(inputs):
+        xy=layout(mol)
+        xy[:,0]+=max((p[0] for p in start),default=-2)+2-xy[:,0].min()
+        offset=len(start)
+        for i,atom in enumerate(mol.GetAtoms()):
+            sources[slot,i]=offset+i
+            start.append(xy[i]); end.append(None); symbols.append(atom.GetSymbol())
+        before.extend([[offset+b.GetBeginAtomIdx(),offset+b.GetEndAtomIdx(),b.GetBondTypeAsDouble()]
+                       for b in mol.GetBonds()])
+    xy=layout(product)
+    ids={}
+    for atom in product.GetAtoms():
+        if atom.HasProp("react_atom_idx"):
+            ids[atom.GetIdx()]=sources[atom.GetIntProp("react_idx"),atom.GetIntProp("react_atom_idx")]
+    # Rigidly align the retained scaffold to minimize distracting rotation.
+    if ids:
+        pairs=list(ids.items())
+        original=np.array([start[j] for _,j in pairs]); target=xy[[i for i,_ in pairs]]
+        u,_,vt=np.linalg.svd((target-target.mean(0)).T @ (original-original.mean(0)))
+        if np.linalg.det(u@vt)<0: u[:,-1]*=-1
+        xy=(xy-target.mean(0))@(u@vt)+original.mean(0)
+    for i,atom in enumerate(product.GetAtoms()):
+        if i not in ids:
+            ids[i]=len(start);start.append(None);end.append(None);symbols.append(atom.GetSymbol())
+        end[ids[i]]=xy[i]
+    for b in product.GetBonds():
+        after.append([ids[b.GetBeginAtomIdx()],ids[b.GetEndAtomIdx()],b.GetBondTypeAsDouble()])
+    def points(values): return [None if p is None else p.round(3).tolist() for p in values]
+    return dict(symbols=symbols,start=points(start),end=points(end),before=before,after=after)
+
+
+def possible(mol, partner, enabled):
+    for group,rule,rxn in RULES:
+        if group["id"] not in enabled: continue
+        if rxn.GetNumReactantTemplates()==2:
+            if partner is None: continue
+            combinations=[(mol,partner),(partner,mol)]
+        else:
+            combinations=[(mol,)]
+        for inputs in combinations:
+            if not all(m.HasSubstructMatch(rxn.GetReactantTemplate(i)) for i,m in enumerate(inputs)): continue
+            for products in rxn.RunReactants(inputs,maxProducts=96):
+                product=products[0]
+                if product.GetNumHeavyAtoms()>80: continue
+                try:
+                    Chem.SanitizeMol(product)
+                    Chem.AssignStereochemistry(product,cleanIt=True,force=True)
+                except ValueError:
+                    continue
+                yield Chem.MolToSmiles(product),group,rule,inputs,product
+
+
+def plan(data):
+    start=Chem.MolToSmiles(resolve(data.get("reactant")))
+    goal=Chem.MolToSmiles(resolve(data.get("target")))
+    partner=resolve(data["partner"]) if data.get("partner") else None
+    enabled=data.get("reagents"); depth=data.get("depth",4)
+    if not isinstance(enabled,list) or not enabled or any(not isinstance(x,str) or x not in {g["id"] for g in CATALOG} for x in enabled):
+        raise ValueError("Select at least one reagent from the menu.")
+    if type(depth) is not int or not 1<=depth<=6: raise ValueError("Choose a maximum of one to six steps.")
+    if start==goal: return dict(steps=[],message="The starting material already matches the target.",visited=1)
+    queue=deque([(start,0)]);parent={start:None}
+    while queue:
+        smi,d=queue.popleft()
+        if d>=depth: continue
+        for key,group,rule,inputs,product in possible(Chem.MolFromSmiles(smi),partner,enabled):
+            if key in parent: continue
+            parent[key]=(smi,group,rule,inputs,product)
+            if key==goal:
+                steps=[]
+                while key!=start:
+                    previous,group,rule,inputs,product=parent[key]
+                    steps.append(dict(title=rule["title"],reagent=group["reagent"],reactant=previous,product=key,
+                                      name=data["target"] if key==goal else DISPLAY.get(key,key),
+                                      inputSmiles=[Chem.MolToSmiles(m) for m in inputs],
+                                      structures=[drawing(m) for m in inputs],image=drawing(product),
+                                      animation=schematic(inputs,product),mechanism=rule.get("mechanism")))
+                    key=previous
+                return dict(steps=steps[::-1],visited=len(parent))
+            if len(parent)>=MAX_VISITED:
+                return dict(steps=[],visited=len(parent),message="Search reached the 500-structure limit. Narrow the reagent selection or supply a closer intermediate.")
+            queue.append((key,d+1))
+    return dict(steps=[],visited=len(parent),message=f"No matching route found within {depth} steps using the selected reagents and transformations.")
+
+
+if __name__=="__main__":
+    try: print(json.dumps(plan(json.load(sys.stdin)),separators=(",",":")))
+    except (ValueError,KeyError,TypeError) as exc: print(json.dumps({"error":str(exc)}))

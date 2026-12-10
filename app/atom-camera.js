@@ -93,8 +93,21 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, onBond, resetK
     }
     const badge=document.createElement("span");
     badge.className="centerBadge"; badge.hidden=true; container.appendChild(badge);
+    const transferTags=[];
+    if(row.cameraAtoms.base!==undefined){
+      for(const [i,label] of [[row.cameraAtoms.target,"β-H"],[row.cameraAtoms.base,"Base"]]){
+        const tag=document.createElement("span");tag.className="centerBadge transferBadge";tag.textContent=label;
+        container.appendChild(tag);transferTags.push([i,tag]);
+      }
+      atoms[row.cameraAtoms.target].scale.setScalar(.25);
+    }
     const render=()=>{
       renderer.render(scene,camera);
+      for(const [i,tag] of transferTags){
+        const pos=atoms[i].position.clone().project(camera);
+        tag.hidden=!atoms[i].visible || Math.abs(pos.z)>1;
+        tag.style.left=((pos.x+1)*50)+"%";tag.style.top=((1-pos.y)*50)+"%";
+      }
       const atom=atoms[Number(badge.dataset.atom)];
       if(!atom)return;
       const pos=atom.position.clone().project(camera);
@@ -115,6 +128,7 @@ function Scene({row, t, eye, aim, zoom, clouds, contacts, onPick, onBond, resetK
     state.current={camera,controls,atoms,halos,lines,incident,tube,solid,forming,markers,badge,render,previousEye:-1};
     return ()=>{
       badge.remove();
+      for(const [,tag] of transferTags)tag.remove();
       for(const group of markers.values())for(const arrow of group.children)arrow.dispose();
       resize.disconnect(); controls.dispose(); geometry.dispose(); halo.dispose();
       tube.dispose();solid.dispose();forming.dispose();
