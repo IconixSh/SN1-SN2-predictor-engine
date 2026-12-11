@@ -7,12 +7,16 @@ const BondInspector=dynamic(()=>import("./bond-inspector"),{ssr:false});
 const colors={C:"#41515a",H:"#c8cecf",N:"#356bc4",O:"#c6483e",P:"#b76c25",S:"#a98917",
   F:"#48894f",Cl:"#40804f",Br:"#944f3c",I:"#805497"};
 
-export default function BuilderModel({mol,anchor,select,attach,busy}){
+export default function BuilderModel({mol,anchor,select,attach,busy,preview=false}){
   const [angles,rotate]=useState([.35,-.32]), [zoom,setZoom]=useState(1);
   const [hydrogens,showHydrogens]=useState(true),[hover,highlight]=useState(null);
   const gesture=useRef(null);
   const [inspection,inspect]=useState(null);
-  if(!mol.geometry)return <><img className="structure" src={mol.image} alt="Molecule bond-line structure"/><p>3D coordinates unavailable. Use the attachment site selector to continue editing.</p></>;
+  if(!mol.geometry)return <><img className="structure" src={mol.image} alt="Molecule bond-line structure"
+    onDragOver={e=>{if(!preview && !busy && e.dataTransfer.types.includes("application/x-molecular-fragment"))e.preventDefault();}}
+    onDrop={e=>{const fragment=e.dataTransfer.getData("application/x-molecular-fragment");
+      if(fragment && !preview && !busy){e.preventDefault();attach(fragment,anchor);}}}/>
+    <small>2D structure · 3D coordinates unavailable.</small></>;
   const {positions,symbols,bonds}=mol.geometry;
   const center=[0,1,2].map(k=>positions.reduce((sum,p)=>sum+p[k],0)/positions.length);
   const radius=Math.max(1,...positions.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
@@ -48,9 +52,11 @@ export default function BuilderModel({mol,anchor,select,attach,busy}){
     const r=h?4.5:Math.min(15,Math.max(7,scale*.26));
     parts.push({z,node:<g key={i} data-site={h?undefined:i} pointerEvents={h?"none":"auto"}>
       <title>{symbols[i]} {i+1}</title>
-      <circle cx={x} cy={y} r={r} fill={colors[symbols[i]]} stroke={hover===i?"#d77619":anchor===i?"#42b8a1":"#ffffff"} strokeWidth={hover===i||anchor===i?3:1}/>
+      <circle cx={x} cy={y} r={r} fill={colors[symbols[i]]??"#585e73"} stroke={hover===i?"#d77619":anchor===i?"#42b8a1":"#ffffff"} strokeWidth={hover===i||anchor===i?3:1}/>
       {!h&&<text x={x} y={y+3.5} textAnchor="middle" fill="white" fontSize={Math.min(11,r+1)}>{symbols[i]}</text>}</g>});
   });
+  if(preview)return <svg className="libraryModel" viewBox="0 0 520 306" role="img" aria-label="3D structure preview">
+    {parts.sort((a,b)=>a.z-b.z).map(part=>part.node)}</svg>;
   const site=e=>{
     const id=e.target.closest("[data-site]")?.dataset.site;
     return id===undefined?null:Number(id);

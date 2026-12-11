@@ -28,6 +28,16 @@ The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an 
 
 ## Plan a reaction route
 
+### Shared chemical library
+
+Search by compound name or synonym across ChEBI and PubChem, or choose **Chemical role** to see planner entries and examples directly annotated with a matching ChEBI role. The reagent menu shows the modeled conditions for supported compounds. Choosing a reference compound as an input uses its structure. Only the checked reaction rules participate in a route search.
+
+In the molecule builder, hover, focus, or tap a search result for a structural preview. Drag the result onto an atom, use **Attach to selected atom**, or choose **Start with this structure**. The incoming attachment site can be selected in the preview. The editor supports structures of up to 80 atoms and shows multi-component records in 2D. The predictor and stereochemistry workspaces also have a chemical-library drawer.
+
+**Show ORD examples** searches for records containing the selected structure as an input and displays the recorded input and product structures with a link to each record. Input matches include solvents and catalysts. Source failures are reported separately from empty searches. Online sources require network access; the project's reagent entries, planner rules, and periodic-table search also work offline.
+
+ChEBI structures and annotations are attributed to [ChEBI, CC BY 4.0](https://www.ebi.ac.uk/chebi/about). PubChem records link to their [source-specific data terms](https://pubchem.ncbi.nlm.nih.gov/docs/downloads). Example structures are derived from Open Reaction Database molblocks and attributed to [ORD contributors, CC BY-SA](https://docs.open-reaction-database.org/en/stable/data.html).
+
 The **Route planner** searches up to six steps from a starting material to a target using the reagents you enable. Try *bromoethane* to *ethanoic acid*, or supply *ethanol* as the additional reactant for *ethanoic acid* to *ethyl ethanoate*. Common example names and SMILES work offline. Other IUPAC names use OPSIN. Each step includes an atom-mapped, scrubbable heavy-atom bond-change schematic. Supported SN2 and E2 steps can also open the 3D mechanism for the matching product. The library covers substitution, elimination, oxidation, reduction, hydrogenation, esterification and ester hydrolysis. The search enumerates candidate transformations without predicting experimental selectivity.
 
 For carbon–carbon bond formation, try *bromobenzene* to *biphenyl* with *phenylboronic acid* as the partner and the palladium catalyst/carbonate base reagent enabled.

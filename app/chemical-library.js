@@ -1,0 +1,98 @@
+"use client";
+import {useEffect,useState} from "react";
+import BuilderModel from "./builder-model";
+import conditions from "../route_rules.json";
+
+export const fragmentType="application/x-molecular-fragment";
+const conditionNames=Object.fromEntries(conditions.map(c=>[c.id,c.reagent]));
+const previews=new Map();
+
+async function json(url,options){
+  const response=await fetch(url,options);
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||"The request failed.");
+  return data;
+}
+
+function Examples({smiles}){
+  const [open,setOpen]=useState(false),[state,setState]=useState(null);
+  useEffect(()=>{
+    if(!open)return;
+    const controller=new AbortController();
+    json("/api/library?"+new URLSearchParams({smiles}),{signal:controller.signal})
+      .then(data=>setState(data)).catch(e=>{if(!controller.signal.aborted)setState({error:e.message});});
+    return ()=>controller.abort();
+  },[open,smiles]);
+  return <div className="libraryExamples"><button type="button" aria-expanded={open}
+    onClick={()=>{setState(null);setOpen(!open);}}>{open?"Hide":"Show"} ORD examples</button>
+    {open && (!state?<small role="status">Finding recorded reactions…</small>:state.error?<p role="alert">{state.error}</p>:
+      state.examples.length?<><p>Reported reactions containing this compound as an input. Inputs can include solvents and catalysts.</p>
+        <ul>{state.examples.map(ex=><li key={ex.id}><span>Inputs</span> <code>{ex.inputs.join(" + ")||"Structures unavailable"}</code>
+          <span>Products</span> <code>{ex.products.join(" + ")||"Structures unavailable"}</code>
+          <div className="recordProducts">{ex.productImages.map((src,i)=><img key={i} src={src} alt={"Recorded product "+ex.products[i]}/>)}</div>
+          <a href={ex.url} target="_blank" rel="noreferrer">Open ORD record</a></li>)}</ul>
+        <small>Open Reaction Database contributors · CC BY-SA 4.0</small></>:<p>No matching ORD records found.</p>)}
+  </div>;
+}
+
+function Preview({entry,site,setSite,builder,actions}){
+  const [model,setModel]=useState(null),[error,setError]=useState("");
+  useEffect(()=>{
+    if(!entry.smiles)return;
+    if(previews.has(entry.smiles)){setModel(previews.get(entry.smiles));return;}
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      json("/api/build-molecule",{method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({actions:[{structure:entry.smiles}]})}).then(data=>{
+          if(previews.size>=50)previews.delete(previews.keys().next().value);
+          previews.set(entry.smiles,data);setModel(data);
+        }).catch(e=>{if(!controller.signal.aborted)setError(e.message);});
+    },140);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[entry.smiles]);
+  return <div className="chemicalPreview">
+    <strong>{entry.name}</strong>
+    {entry.smiles && (model?<BuilderModel mol={model} preview/>: <small role="status">{error||"Preparing model…"}</small>)}
+    {entry.roles.length>0 && <small>{entry.roles.join(" · ")}</small>}
+    <small>{entry.sources.map((s,i)=><span key={s.name}>{i>0?" · ":""}{s.url?<a href={s.url} target="_blank" rel="noreferrer">{s.name}</a>:s.name}</span>)}</small>
+    {builder && model && model.atoms.length>1 && !entry.smiles.includes(".") && <label>Attach incoming molecule through
+      <select value={site??""} onChange={e=>setSite(e.target.value===""?null:Number(e.target.value))}><option value="">First available site</option>
+        {model.atoms.map((a,i)=><option key={i} value={i}>{a.symbol} {i+1}</option>)}</select></label>}
+    {actions?.(entry,site)}
+    {entry.smiles && <Examples smiles={entry.smiles}/>}
+  </div>;
+}
+
+export default function ChemicalLibrary({builder=false,actions}){
+  const [query,setQuery]=useState(""),[mode,setMode]=useState("name"),[state,setState]=useState(null);
+  const [active,setActive]=useState(null),[site,setSite]=useState(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      json("/api/library?"+new URLSearchParams({q:query.trim(),mode}),{signal:controller.signal})
+        .then(setState).catch(e=>{if(!controller.signal.aborted)setState({error:e.message});});
+    },query?350:0);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[query,mode]);
+  function reset(){setState(null);setActive(null);setSite(null);}
+  function choose(entry){if(active!==entry){setActive(entry);setSite(null);}}
+  return <div className="chemicalLibrary"><div className="chemicalFields"><label>Search chemicals
+    <input type="search" maxLength={100} value={query} placeholder={mode==="role"?"e.g. reducing agent":"e.g. ethanol or DMP"}
+      onChange={e=>{reset();setQuery(e.target.value);}}/></label>
+    <label>Search by <select value={mode} onChange={e=>{reset();setMode(e.target.value);}}>
+      <option value="name">Name or synonym</option><option value="role">Chemical role</option></select></label></div>
+    {state?.warnings?.map(w=><small role="status" key={w}>{w}</small>)}
+    {!state?<small role="status">Searching the library…</small>:state.error?<p role="alert">{state.error}</p>:
+      <><div className="chemicalResults" aria-label="Chemical search results">{state.results.map(entry=>
+        <button type="button" key={entry.name+"|"+entry.smiles} aria-pressed={active===entry}
+          draggable={builder && !!entry.smiles} onDragStart={e=>{
+            e.dataTransfer.setData(fragmentType,JSON.stringify({structure:entry.smiles,element:!!entry.element,site:active===entry?site:null}));
+            e.dataTransfer.effectAllowed="copy";
+          }} onFocus={()=>choose(entry)} onMouseEnter={()=>choose(entry)} onClick={()=>choose(entry)}>
+          {entry.name}<small>{entry.rules.length?"Planner supported":"Reference only"}</small></button>)}</div>
+        {!state.results.length && <small>No matching chemicals. Try another name or role.</small>}</>}
+    {active && <Preview key={active.name+"|"+active.smiles} entry={active} site={site} setSite={setSite} builder={builder}
+      actions={(entry,at)=><>{entry.rules.length>0 && <small>Planner conditions · {entry.rules.map(id=>conditionNames[id]).join(" / ")}</small>}{actions?.(entry,at)}</>}/>}
+    <small className="libraryCredit">Chemical roles and names from <a href="https://www.ebi.ac.uk/chebi/about">ChEBI (CC BY 4.0)</a> and compound records from <a href="https://pubchem.ncbi.nlm.nih.gov/">PubChem</a>.</small>
+  </div>;
+}

@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import catalog from "../route_rules.json";
 import Resonance from "./resonance";
+import ChemicalLibrary from "./chemical-library";
 
 const all=catalog.map(g=>g.id);
 async function post(path,body,signal){
@@ -103,6 +104,14 @@ export default function RoutePlanner({MechanismViewer}){
     {[["reactant","Starting material"],["target","Target product"],["partner","Coupling partner (optional)"]].map(([key,label])=>
       <label key={key}>{label}<input placeholder="IUPAC name or SMILES" maxLength={160} required={key!=="partner"} value={form[key]} onChange={e=>change(key,e.target.value)}/></label>)}
     <label>Maximum steps<select value={form.depth} onChange={e=>change("depth",+e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
+    <fieldset><legend>Reagent library</legend>
+      <ChemicalLibrary actions={entry=><div className="libraryActions">
+        {entry.rules.map(id=><label key={id}><input type="checkbox" checked={form.reagents.includes(id)}
+          onChange={e=>change("reagents",e.target.checked?[...form.reagents,id]:form.reagents.filter(v=>v!==id))}/>
+          {catalog.find(g=>g.id===id).reagent}</label>)}
+        {entry.smiles && [["reactant","Starting material"],["target","Target product"],["partner","Coupling partner"]].map(([key,label])=>
+          <button type="button" key={key} onClick={()=>change(key,entry.smiles)}>Use as {label.toLowerCase()}</button>)}
+      </div>}/></fieldset>
     <fieldset><legend>Available reagents</legend>{catalog.map(({id,reagent})=><label key={id}><input type="checkbox" checked={form.reagents.includes(id)}
       onChange={e=>change("reagents",e.target.checked?[...form.reagents,id]:form.reagents.filter(v=>v!==id))}/> {reagent}</label>)}</fieldset>
     <button className="primary" disabled={!form.reagents.length}>{busy?"Searching…":"Find route"}</button>

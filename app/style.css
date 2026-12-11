@@ -76,3 +76,23 @@ button.primary,button[aria-pressed=true]:not(.workModes button){background:var(-
 .angleTrials p { margin: 4px 0; line-height: 1.4; }
 .space [data-approach] { cursor: pointer; }
 .space [data-approach]:focus-visible { outline: 2px solid #ab312e; }
+.chemicalLibrary { margin: 10px 0; min-width: 0; }
+.chemicalFields { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.chemicalFields label { flex: 1 1 100px; margin: 4px 0; }
+.chemicalFields input[type=search] { width: 100%; font: inherit; margin-top: 6px; padding: 9px; }
+.chemicalResults { display: grid; max-height: 200px; overflow: auto; gap: 3px; }
+.chemicalResults button { display: flex; justify-content: space-between; gap: 8px; text-align: left; align-items: center; }
+.chemicalResults small { white-space: nowrap; }
+.chemicalResults button[aria-pressed=true] small { color: inherit; }
+.chemicalPreview { border-left: 2px solid #698879; padding: 8px 12px; margin: 8px 0; }
+.chemicalPreview small, .chemicalLibrary > small, .libraryExamples span { display: block; }
+.chemicalPreview .libraryModel, .chemicalPreview img.structure { width: 100%; height: 142px; display: block; background: #f4f6f1; }
+.libraryActions { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.libraryActions button, .libraryExamples button { padding: 4px 8px; font-size: 13px; }
+.libraryExamples li { margin: 7px 0; }
+.libraryExamples code { font-size: 12px; }
+.libraryExamples a { display: block; }
+.recordProducts { display: flex; flex-wrap: wrap; gap: 4px; }
+.recordProducts img { width: min(150px, 100%); height: 90px; object-fit: contain; }
+.libraryCredit { margin-top: 8px; }
+.workspaceLibrary { max-width: 640px; margin-bottom: 16px; }

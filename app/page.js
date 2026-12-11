@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import Builder from "./builder";
 import RoutePlanner from "./route-planner";
+import ChemicalLibrary from "./chemical-library";
 import Resonance from "./resonance";
 import {animateTrial} from "./approach-trial";
 import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
@@ -250,6 +251,9 @@ export default function Page(){
   return <main><header className="masthead"><strong>Reaction Pathway Predictor</strong>
     <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder","Stereochemistry","Route planner"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
   <h1>{mode==="Predictor"?"Reaction notebook":mode}</h1>
+  {(mode==="Predictor"||mode==="Stereochemistry") && <details className="workspaceLibrary"><summary>Search the chemical library</summary>
+    <ChemicalLibrary actions={entry=>entry.smiles && <button type="button" onClick={()=>fromBuilder(entry.smiles,"Compare pathways")}>Use as predictor substrate</button>}/>
+  </details>}
   {mode==="Stereochemistry" && <StereoDemo/>}
   {mode==="Route planner" && <RoutePlanner MechanismViewer={Results}/>}
   <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>

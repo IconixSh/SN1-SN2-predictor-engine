@@ -1,0 +1,14 @@
+[
+  ["Sodium hydroxide","[Na+].[OH-]",["NaOH","caustic soda"],["base","nucleophile"],["hydroxide","hydrolysis"]],
+  ["Potassium hydroxide","[K+].[OH-]",["KOH"],["base"],["ethanolic-base"]],
+  ["Dess–Martin periodinane","CC(=O)OI1(C2=CC=CC=C2C(=O)O1)(OC(=O)C)OC(=O)C",["DMP","Dess-Martin periodinane"],["oxidizing agent","oxidant"],["dmp"]],
+  ["Sodium borohydride","[Na+].[BH4-]",["NaBH4"],["reducing agent","reductant"],["borohydride"]],
+  ["Sodium chlorite","[Na+].[O-]Cl=O",["NaClO2"],["oxidizing agent"],["aldehyde-oxidation"]],
+  ["Hydrogen","[H][H]",["H2","dihydrogen"],["reducing agent"],["hydrogen"]],
+  ["Sulfuric acid","OS(=O)(=O)O",["H2SO4","sulphuric acid"],["acid catalyst"],["esterification"]],
+  ["Potassium carbonate","[K+].[K+].[O-]C(=O)[O-]",["K2CO3"],["carbonate base"],["suzuki"]],
+  ["Ethanol","CCO",["ethyl alcohol"],["solvent"],[]],
+  ["Benzene","c1ccccc1",[],["aromatic hydrocarbon"],[]],
+  ["Acetone","CC(=O)C",["propanone"],["solvent"],[]],
+  ["Water","O",["H2O"],["solvent"],[]]
+]

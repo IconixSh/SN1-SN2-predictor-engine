@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from "react";
 
 import BuilderModel from "./builder-model";
 import Resonance from "./resonance";
+import ChemicalLibrary from "./chemical-library";
 
 const elements=["C","N","O","S","P","F","Cl","Br","I"];
 const groups=["Methyl","Ethyl","Hydroxyl","Amino","Carboxyl","Formyl","Cyano","Methoxy","Phenyl","Thiol"];
@@ -49,6 +50,13 @@ export default function Builder({useMolecule}){
   }
   function attach(fragment,site){
     if(busy)return;
+    if(fragment.startsWith("{")){
+      try{
+        const {structure,element,site:incomingSite}=JSON.parse(fragment);
+        apply([...actions,{structure,element,site:incomingSite,anchor:site,order}]);
+      }catch{setError("Choose a structure from the chemical library.");}
+      return;
+    }
     if(["chain","ring","benzene"].includes(fragment)){
       apply([...actions,{scaffold:fragment,count:Number(count),anchor:site,order}]);
     }else if([...elements,...groups].includes(fragment))
@@ -84,6 +92,11 @@ export default function Builder({useMolecule}){
         <button onClick={()=>apply([...actions,{scaffold:shape,count:Number(count)}])}>Start with {shape}</button>{palette([shape],true)}</div>
       <small>Start replaces the current structure. Click Attach to bond it to the selected site, or drag Attach onto another atom.</small>
       <h3>Atoms</h3>{palette(elements)}<h3>Functional groups</h3>{palette(groups)}
+      <details open><summary>Search the chemical library</summary><p>Hover or tap a result for its structure. Drag it onto an atom, or attach it to the selected site.</p>
+        <ChemicalLibrary builder actions={(entry,site)=>entry.smiles && <div className="libraryActions">
+          <button type="button" onClick={()=>apply([...actions,{structure:entry.smiles}])}>Start with this structure</button>
+          <button type="button" onClick={()=>apply([...actions,{structure:entry.smiles,element:!!entry.element,site,anchor,order}])}>Attach to selected atom</button>
+        </div>}/></details>
       {touchDrag && <span className="dragFragment" style={{left:touchDrag.x,top:touchDrag.y}}>{touchDrag.fragment}</span>}
       <div className="editorFields">
       <label>Attachment site<select value={anchor} onChange={e=>select(+e.target.value)}>{atomOptions}</select></label>

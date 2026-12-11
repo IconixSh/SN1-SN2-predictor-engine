@@ -61,12 +61,27 @@ def scaffold_smiles(action):
         raise ValueError("Choose a chain, ring or benzene.")
 
 
+def library_structure(value):
+    if not isinstance(value,str) or not 0<len(value)<=512:
+        raise ValueError("Choose a structure of up to 512 SMILES characters.")
+    parser=Chem.SmilesParserParams()
+    parser.parseName=False
+    mol=Chem.MolFromSmiles(value,parser)
+    if mol is None or not 0<mol.GetNumAtoms()<=80 or any(a.GetAtomicNum()==0 for a in mol.GetAtoms()):
+        raise ValueError("The builder needs a specific structure with up to 80 atoms.")
+    return mol
+
+
 def edit(actions):
     if not isinstance(actions, list) or len(actions) > 80:
         raise ValueError("This editor supports up to 80 edits.")
     mol = Chem.MolFromSmiles("C")
     selected = 0
     for action in actions:
+        if "structure" in action and "anchor" not in action:
+            mol=library_structure(action["structure"])
+            selected=0
+            continue
         if "scaffold" in action and "anchor" not in action:
             mol = Chem.MolFromSmiles(scaffold_smiles(action))
             selected = 0
@@ -81,7 +96,25 @@ def edit(actions):
                 raise ValueError("Choose two distinct atoms that are not already bonded.")
             graph = Chem.RWMol(mol)
         else:
-            if "scaffold" in action:
+            if "structure" in action:
+                incoming=library_structure(action["structure"])
+                if len(Chem.GetMolFrags(incoming))!=1:
+                    raise ValueError("This record has multiple components. Start with it or choose one connected fragment to attach.")
+                if action.get("element"):
+                    if incoming.GetNumAtoms()!=1:
+                        raise ValueError("Choose one atom.")
+                    raw=Chem.RWMol()
+                    raw.AddAtom(Chem.Atom(incoming.GetAtomWithIdx(0).GetAtomicNum()))
+                    incoming=raw.GetMol()
+                    Chem.SanitizeMol(incoming)
+                site=action.get("site")
+                if site is None:
+                    site=next((a.GetIdx() for a in incoming.GetAtoms() if a.GetTotalNumHs()>=order),0)
+                site=atom_index(site,incoming)
+                atom=incoming.GetAtomWithIdx(site)
+                # A new bond replaces hydrogen, including bracket-explicit H.
+                atom.SetNumExplicitHs(max(0,atom.GetNumExplicitHs()-order))
+            elif "scaffold" in action:
                 fragment = scaffold_smiles(action)
                 if action["scaffold"] == "benzene" and order != 1:
                     raise ValueError("Attach benzene through a single bond to preserve its aromatic ring.")
@@ -90,8 +123,10 @@ def edit(actions):
                 fragment = item if item in ELEMENTS else GROUPS.get(item)
                 if not fragment:
                     raise ValueError("Choose an available element or group.")
-            selected = mol.GetNumAtoms()
-            graph = Chem.RWMol(Chem.CombineMols(mol, Chem.MolFromSmiles(fragment)))
+            if "structure" not in action:
+                incoming,site=Chem.MolFromSmiles(fragment),0
+            selected = mol.GetNumAtoms()+site
+            graph = Chem.RWMol(Chem.CombineMols(mol, incoming))
         if graph.GetNumAtoms() > 80:
             raise ValueError("The predictor supports up to 80 heavy atoms.")
         graph.AddBond(anchor, selected, BONDS[order])
@@ -128,6 +163,8 @@ def build(data):
     svg = base64.b64encode(drawer.GetDrawingText().encode()).decode()
     geometry = None
     try:
+        if len(Chem.GetMolFrags(mol))>1:
+            raise ValueError("Separate components have no fixed relative positions.")
         symbols, points, _ = model(mol)
         explicit = Chem.AddHs(mol)
         geometry = dict(symbols=symbols, positions=points.round(4).tolist(), aromaticStrokes=aromatic_strokes(mol),
