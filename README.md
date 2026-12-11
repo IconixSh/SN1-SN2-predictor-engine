@@ -35,7 +35,7 @@ The default **ORD → AiZynthFinder** mode accepts a target and an optional requ
 Install the fallback in a separate Python 3.11 environment:
 
 ```sh
-pip install aizynthfinder==4.4.1
+pip install aizynthfinder==4.4.1 pyarrow==18.1.0 onnxruntime==1.23.2
 download_public_data /path/to/models
 ```
 

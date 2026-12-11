@@ -1,6 +1,9 @@
 """Run in the separate AiZynthFinder environment."""
 import json
 import sys
+# Initialize the ONNX DLLs before PyArrow and RDKit load their native libraries on Windows.
+if sys.platform=="win32":
+    import onnxruntime
 from aizynthfinder.aizynthfinder import AiZynthFinder
 from aizynthfinder.chem import Molecule
 from aizynthfinder.context.stock.queries import StockQueryMixin
