@@ -2,6 +2,7 @@
 import {useEffect, useRef, useState} from "react";
 
 import BuilderModel from "./builder-model";
+import Resonance from "./resonance";
 
 const elements=["C","N","O","S","P","F","Cl","Br","I"];
 const groups=["Methyl","Ethyl","Hydroxyl","Amino","Carboxyl","Formyl","Cyano","Methoxy","Phenyl","Thiol"];
@@ -72,6 +73,7 @@ export default function Builder({useMolecule}){
     <p>Drop an atom or group onto a colored atom to attach it. Drop on open space to use the selected site. Drag to rotate, or click a bond to inspect its orbitals.</p>
     <div className="builderLayout"><div className="drawingArea" aria-busy={busy}>
       {mol && <BuilderModel {...{mol,anchor,select,attach,busy}}/>}
+      {mol?.hasBenzene && <Resonance/>}
       {busy && <small role="status">Updating model…</small>}
     </div><div className="builderControls">
     <fieldset disabled={busy||!mol}>

@@ -61,9 +61,45 @@ class Trajectory:
     def neighbors(self, atom):
         return [b if a==atom else a for a,b in self.bonds if atom in (a,b)]
 
+    def approach_trials(self, coords, center, retained):
+        if len(retained) != 3:
+            return []
+        origin = coords[center]
+        # Prefer a heavy substituent when illustrating an occupied direction.
+        blocker = max(retained, key=lambda i: self.atoms[i] != "H")
+        def trial(label, reason, direction, stop_distance, obstacle=None):
+            axis = unit(direction)
+            return dict(label=label, reason=reason, blocker=obstacle,
+                        start=(origin + (stop_distance + 1.8)*axis).tolist(),
+                        stop=(origin + stop_distance*axis).tolist())
+
+        occupied = coords[blocker] - origin
+        crowded = trial("Through a substituent",
+                        f"The incoming donor meets {self.atoms[blocker]} {blocker+1} before reaching the reacting carbon. "
+                        "Overlap between occupied electron clouds costs energy (steric repulsion).",
+                        occupied, np.linalg.norm(occupied) + .85, blocker)
+        if self.sn1:
+            # The opposite extension of a C–substituent bond points into the
+            # gap between the other two substituents, in the carbocation plane.
+            other = trial("In the carbon plane",
+                          "The empty p orbital has a node in the plane of the three bonds. "
+                          "An in-plane approach has poor donor overlap. Either face above or below the plane can accept the pair.",
+                          -occupied, 1.25)
+        else:
+            front = coords[self.leaving] - origin
+            other = trial("From the leaving-group side",
+                          "The leaving group occupies this path. A donor approaching from here misses the carbon-side lobe "
+                          "of the C–leaving group σ* orbital that accepts the pair in backside substitution.",
+                          front, np.linalg.norm(front) + .85, self.leaving)
+        return [other, crowded]
+
     def teaching_points(self):
         if not self.sn1:
+            _, coords, *_ = self.frame(.5)
+            c = coords[self.center]
             return [{"frame": 50, "center": self.center, "label": "\u2021",
+                     "arrows": [[(c - distance*self.axis).tolist() for distance in (2.7,.5)]],
+                     "approaches": self.approach_trials(coords, self.center, self.free_neighbors),
                      "title": "SN2 transition state",
                      "text": "The incoming nucleophile and departing group each have a partial bond to carbon (dashed amber). This fleeting energy maximum occurs during one concerted step as the carbon inverts."}]
         points = []
@@ -85,6 +121,7 @@ class Trajectory:
             if self.shift and frame == 30:
                 text += " This pathway rearranges before capture."
             points.append(dict(frame=frame, center=center, label="C+", arrows=arrows,
+                               approaches=self.approach_trials(coords, center, retained),
                                title="Carbocation formed" if frame == 30 else "Rearranged carbocation", text=text))
         return points
 

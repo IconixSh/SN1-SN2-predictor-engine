@@ -16,6 +16,7 @@ class RoutePlannerTests(unittest.TestCase):
         self.assertEqual([s["reactant"] for s in steps],["CCBr","CCO","CC=O"])
         self.assertEqual(steps[0]["mechanism"],"SN2")
         for s in steps:
+            self.assertFalse(s["hasBenzene"])
             m=s["animation"]
             for a,b,_ in m["before"]: self.assertTrue(m["start"][a] and m["start"][b])
             for a,b,_ in m["after"]: self.assertTrue(m["end"][a] and m["end"][b])
@@ -27,6 +28,7 @@ class RoutePlannerTests(unittest.TestCase):
             step,=search(acid,"ethyl ethanoate",["esterification"],alcohol)["steps"]
             self.assertEqual(len(step["inputSmiles"]),2)
         step,=search("bromobenzene","biphenyl",["suzuki"],"phenylboronic acid")["steps"]
+        self.assertTrue(step["hasBenzene"])
         self.assertEqual(len(step["inputSmiles"]),2)
         self.assertFalse(search("ethanoic acid","ethyl ethanoate",["esterification"])["steps"])
 

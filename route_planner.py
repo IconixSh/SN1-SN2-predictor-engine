@@ -8,6 +8,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdDepictor
 from molecule_builder import COMMON_NAMES
+from chemistry import has_benzene_ring
 from web_predict import drawing, resolve_structure
 
 CATALOG = json.loads(Path(__file__).with_name("route_rules.json").read_text(encoding="utf-8"))
@@ -120,6 +121,7 @@ def plan(data):
                                       name=data["target"] if key==goal else DISPLAY.get(key,key),
                                       inputSmiles=[Chem.MolToSmiles(m) for m in inputs],
                                       structures=[drawing(m) for m in inputs],image=drawing(product),
+                                      hasBenzene=any(has_benzene_ring(m) for m in (*inputs, product)),
                                       animation=schematic(inputs,product),mechanism=rule.get("mechanism")))
                     key=previous
                 return dict(steps=steps[::-1],visited=len(parent))

@@ -12,6 +12,7 @@ class BuilderGeometryTests(unittest.TestCase):
             with self.subTest(shape=shape,n=n):
                 result=build({"actions":[{"scaffold":shape,"count":n}]})
                 self.assertEqual(result["smiles"],smiles)
+                self.assertEqual(result["hasBenzene"],shape=="benzene")
                 geometry=result["geometry"]
                 self.assertEqual(geometry["symbols"][:n],["C"]*n)
                 self.assertTrue(np.isfinite(geometry["positions"]).all())

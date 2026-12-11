@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 from rdkit import Chem
 from rdkit.Chem.Draw import rdMolDraw2D
-from chemistry import aromatic_strokes, model
+from chemistry import aromatic_strokes, has_benzene_ring, model
 
 ELEMENTS = {"C", "N", "O", "S", "P", "F", "Cl", "Br", "I"}
 GROUPS = {"Methyl": "C", "Ethyl": "CC", "Hydroxyl": "O", "Amino": "N",
@@ -138,7 +138,7 @@ def build(data):
     except (RuntimeError, ValueError):
         # Keep valid graphs editable even if conformer generation fails.
         pass
-    return dict(smiles=smiles, selected=selected, atoms=atoms, geometry=geometry,
+    return dict(smiles=smiles, selected=selected, atoms=atoms, geometry=geometry, hasBenzene=has_benzene_ring(mol),
                 image="data:image/svg+xml;base64," + svg)
 
 

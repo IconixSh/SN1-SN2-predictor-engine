@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 from rdkit.Chem.Draw import rdMolDraw2D
 from chemistry import (Chem, FALLBACK_NUCS, SOLVENTS, aromatic_strokes, best_leaving_group,
-                       elimination_products, model, score_substitution, products)
+                       elimination_products, has_benzene_ring, model, score_substitution, products)
 from trajectory import Trajectory
 from elimination_trajectory import EliminationTrajectory
 
@@ -99,7 +99,8 @@ def calculate(data):
     ring_strokes = aromatic_strokes(mol)
     for product, path, weight in candidates:
         row = dict(path=path, smiles=Chem.MolToSmiles(product), family=path.split()[0], weight=weight, percent=None,
-                   image=drawing(product), frames=[], aromaticStrokes=ring_strokes)
+                   image=drawing(product), frames=[], aromaticStrokes=ring_strokes,
+                   hasBenzene=has_benzene_ring(mol) or has_benzene_ring(product))
         try:
             leaving = best_leaving_group(mol).GetIdx()
             reagent = Chem.MolFromSmiles(nuc_smiles)

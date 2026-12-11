@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import catalog from "../route_rules.json";
+import Resonance from "./resonance";
 
 const all=catalog.map(g=>g.id);
 async function post(path,body,signal){
@@ -75,6 +76,7 @@ function RouteStep({step,number,MechanismViewer}){
   return <li><h3>{number}. {step.title}</h3><p><b>{step.reagent}</b> → {step.name}</p>
     <div className="routeStructures">{step.structures.map((src,i)=><figure key={i}><img src={src} alt={"Input "+(i+1)}/><figcaption>{step.inputSmiles[i]}</figcaption></figure>)}
       <span aria-hidden="true">→</span><figure><img src={step.image} alt="Step product"/><figcaption>{step.product}</figcaption></figure></div>
+    {step.hasBenzene && <Resonance/>}
     <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"Hide bond changes":"Animate this step"}</button>
     {expanded && <BondAnimation model={step.animation}/>}
     {step.mechanism && !full && <button disabled={loading} onClick={mechanism}>{loading?"Preparing 3D…":"Show 3D "+step.mechanism+" mechanism"}</button>}

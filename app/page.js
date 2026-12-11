@@ -1,8 +1,10 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import Builder from "./builder";
 import RoutePlanner from "./route-planner";
+import Resonance from "./resonance";
+import {animateTrial} from "./approach-trial";
 import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
 import {bondFrame,pairKey,reactionBonds} from "./reaction-bonds.mjs";
 import dynamic from "next/dynamic";
@@ -18,12 +20,13 @@ const options = {
 };
 const colors = {C:"#364452", H:"#b9c3c8", O:"#d9544e", N:"#397ec1", Cl:"#49883e", Br:"#a45238", I:"#8a64af", F:"#49883e"};
 
-function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes,sites}) {
+function Model({frame,radii,clouds,contacts,onPick,onBond,onTrial,trial,point,aromaticStrokes,sites}) {
   const [angle,rotate] = useState([.55,-.2]);
   const pointer = useRef(null);
   const [atoms, coords, bonds, partial, near] = frame;
   const center = [0,1,2].map(k=>coords.reduce((s,p)=>s+p[k],0)/coords.length);
-  const radius = Math.max(1,...coords.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
+  const extents=coords.concat((point?.approaches??[]).map(path=>path.start));
+  const radius = Math.max(1,...extents.map(p=>Math.hypot(...p.map((v,k)=>v-center[k]))));
   const scale = 127/radius;
   const [yaw,pitch] = angle;
   const project = p=>{
@@ -32,12 +35,22 @@ function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes,
     return [260+scale*(x*Math.cos(yaw)+z*Math.sin(yaw)),150-scale*(y*Math.cos(pitch)-depth*Math.sin(pitch)),y*Math.sin(pitch)+depth*Math.cos(pitch)];
   };
   const points=coords.map(project);
+  const marker=useId().replace(/:/g,""), ghost=useRef(null), clash=useRef(null);
+  const approach=point?.approaches?.[trial?.index];
+  useEffect(()=>{
+    if(!approach || !ghost.current)return;
+    return animateTrial(approach,(position,amount)=>{
+      const [x,y]=project(position);
+      ghost.current?.setAttribute("transform",`translate(${x} ${y})`);
+      clash.current?.setAttribute("opacity",String(amount*.8));
+    });
+  },[trial,approach,angle,frame]);
   const order = atoms.map((_,i)=>i).sort((a,b)=>points[a][2]-points[b][2]);
   const line=([a,b],i,color,width,dash)=> <line key={i} x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke={color} strokeWidth={width} strokeDasharray={dash}/>;
   return <svg viewBox="0 0 520 300" className="space" aria-label="3D reaction model. Drag or use arrow keys to rotate." tabIndex={0}
     onKeyDown={e=>{if(e.key.startsWith("Arrow")){e.preventDefault();rotate(([x,y])=>[x+({ArrowLeft:-.12,ArrowRight:.12}[e.key]||0),y+({ArrowUp:-.12,ArrowDown:.12}[e.key]||0)]);}}}
     onPointerDown={e=>{
-      if(e.button!==0 || !e.isPrimary){pointer.current=null;return;}
+      if(e.button!==0 || !e.isPrimary || e.target.closest("[data-approach]")){pointer.current=null;return;}
       pointer.current={x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,atom:e.target.closest("[data-atom]")?.dataset.atom,
         bond:e.target.closest("[data-bond]")?.dataset.bond,drag:false};
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -63,10 +76,10 @@ function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes,
         stroke="#527179" strokeWidth={2.4} opacity={order} strokeDasharray={order<.999?"4 3":undefined}/>;
     })}
     {contacts && <g>{near.map((b,i)=>line(b,i,"#cd3838",2,"3 3"))}</g>}
-    <defs><marker id="attack-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#08796b"/></marker></defs>
+    <defs>{["good","poor"].map((kind,i)=><marker key={kind} id={marker+kind} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill={i?"#ab312e":"#08796b"}/></marker>)}</defs>
     {point?.arrows?.map(([from,to],i)=>{
       const a=project(from), b=project(to);
-      return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#08796b" strokeWidth="2" markerEnd="url(#attack-tip)"/>;
+      return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#08796b" strokeWidth="2" markerEnd={`url(#${marker}good)`}/>;
     })}
     {[...bonds,...partial].map(([a,b])=><line key={pairKey(a,b)} data-bond={pairKey(a,b)} className="pickBond"
       x1={points[a][0]} y1={points[a][1]} x2={points[b][0]} y2={points[b][1]} stroke="transparent" strokeWidth="10"/>)}
@@ -75,6 +88,20 @@ function Model({frame,radii,clouds,contacts,onPick,onBond,point,aromaticStrokes,
       <circle cx={points[i][0]} cy={points[i][1]} r={label==="β-H"?6:12} fill="none" stroke="#ab5300" strokeWidth="2"/>
       <text x={points[i][0]+7} y={points[i][1]-8} className="transferLabel">{label}</text></g>)}
     {point && <text x={points[point.center][0]+10} y={points[point.center][1]-10} fontWeight="bold">{point.label}</text>}
+    {point?.approaches?.map((path,i)=>{
+      const [x1,y1]=project(path.start),[x2,y2]=project(path.stop);
+      const line={x1,y1,x2,y2};
+      return <g key={path.label} data-approach={i} role="button" tabIndex={0} aria-label={"Try approach: "+path.label}
+        onClick={()=>onTrial(i)} onKeyDown={e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();onTrial(i);}}}>
+        <title>{path.label}</title><line {...line} stroke="transparent" strokeWidth="14"/>
+        <line {...line} stroke="#ab312e" strokeWidth="2.6" strokeDasharray="5 2" markerEnd={`url(#${marker}poor)`}/>
+      </g>;
+    })}
+    {approach && <g pointerEvents="none">
+      {approach.blocker!=null && <circle ref={clash} cx={points[approach.blocker][0]} cy={points[approach.blocker][1]}
+        r={scale*.95} fill="#d85d58" fillOpacity=".3" stroke="#ab312e" opacity="0"/>}
+      <g ref={ghost}><circle r="10" fill="#fff5f0" stroke="#ab312e" strokeWidth="2"/><text textAnchor="middle" y="4" fontSize="10">Nu</text></g>
+    </g>}
   </svg>;
 }
 
@@ -105,6 +132,11 @@ function Results({result}){
   }
   function closeInspector(){play(false);inspect(null);}
   const point=row?.teachingPoints?.find(p=>p.frame===t);
+  const [attempt,setAttempt]=useState(null);
+  const trial=point && attempt?.point===point?attempt:null;
+  const approach=point?.approaches?.[trial?.index];
+  function tryApproach(index){play(false);setAttempt({point,index});}
+  function setTime(value){setAttempt(null);seek(value);}
   useEffect(()=>{
     if(!playing)return;
     const next=t+1;
@@ -145,12 +177,13 @@ function Results({result}){
     return ()=>document.removeEventListener("fullscreenchange",onFullscreen);
   },[immersive]);
   function togglePlayback(){
+    setAttempt(null);
     if(!immersive && inspection===null)openCamera();
     if(t===100)seek(0);
     play(!playing);
   }
   const structures = row && <div className="pair">{[[result.reactant,"Reactant"],[row.image,"Product"]].map(([src,label])=><figure key={label}><img src={src} alt={label+" bond-line structure"}/><figcaption>{label}</figcaption></figure>)}</div>;
-  const timeline=<div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);seek(Number(e.target.value))}}/><output>{t}%</output></div>;
+  const timeline=<div className="timeline"><button onClick={togglePlayback}>{playing?"Pause":point?"Continue":"Play"}</button><input aria-label="Mechanism timeline" type="range" min="0" max="100" value={t} onChange={e=>{play(false);setTime(Number(e.target.value))}}/><output>{t}%</output></div>;
   const transition=row?.family==="SN2"?row.teachingPoints?.[0]:null;
   const inspector=geometry && <BondInspector geometry={geometry} initialBond={inspection} onClose={closeInspector} timeline={<>{timeline}
     {transition && <button disabled={t===transition.frame} onClick={()=>{play(false);seek(transition.frame);}}>Jump to transition state</button>}
@@ -158,6 +191,13 @@ function Results({result}){
   const controls = <>
     {row?.aromaticStrokes?.length>0 && <small>{aromaticCaption}</small>}
     {timeline}
+    {point?.approaches?.length>0?<div className="angleTrials">
+      <small>Green arrows show productive alignment. Select a dashed red arrow to try a disfavored approach.</small>
+      <div>{point.approaches.map((path,i)=><button type="button" key={path.label} onClick={()=>tryApproach(i)}
+        aria-pressed={trial?.index===i}>{path.label}</button>)}</div>
+      {approach && <p role="status"><b>{approach.label}.</b> {approach.reason} <small>The outlined donor shows the trial.</small></p>}
+    </div>:row?.teachingPoints?.some(p=>p.approaches?.length) && <div><button type="button"
+      onClick={()=>{const points=row.teachingPoints.filter(p=>p.approaches?.length);play(false);setTime((points.find(p=>p.frame>=t)??points[points.length-1]).frame);}}>Explore attack angles</button></div>}
     {frame && row.cameraAtoms?.base!==undefined && <ProtonTransfer frame={frame} sites={row.cameraAtoms}/>}
     <div><button onClick={()=>inspectPair(null)}>{transition?"Compare SN2 overlaps":"Inspect bond orbitals"}</button> <small>Click a bond to pause and inspect its overlap.</small></div>
     <div className="checks"><label><input type="checkbox" checked={clouds} onChange={e=>setClouds(e.target.checked)}/> Electron clouds</label><label><input type="checkbox" checked={contacts} onChange={e=>setContacts(e.target.checked)}/> Close contacts</label></div>
@@ -178,13 +218,15 @@ function Results({result}){
     {row.percent!=null && <>{percentButton("path","Selected pathway share",row.percent)}
       {detail==="path" && <aside className="teachingPoint" role="status"><strong>Why this pathway gets this share</strong><p>{row.explanation}</p></aside>}</>}
     <div className="toolbar"><h2>Molecular view</h2><div>{["2D","3D"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{setView(v);play(false)}}>{v}</button>)}</div></div>
-    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} onBond={inspectPair} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes} sites={row.cameraAtoms}/>
+    {row.hasBenzene && <Resonance/>}
+    {view==="2D"?structures:frame?<><Model point={point} onPick={openCamera} onBond={inspectPair} onTrial={tryApproach} trial={trial} frame={frame} radii={row.radii} clouds={clouds} contacts={contacts} aromaticStrokes={row.aromaticStrokes} sites={row.cameraAtoms}/>
     {controls}
     <button onClick={()=>openCamera()}>Explore fullscreen</button>
     <dialog ref={dialog} className="cinema" onCancel={closeCamera} aria-label="Fullscreen mechanism viewer">
       {immersive && <div className="cinemaLayout">
         <div className="toolbar"><h2>{row.path}</h2><button onClick={closeCamera}>Exit fullscreen</button></div>
-        <AtomCamera initialEye={initialEye} row={row} t={t} clouds={clouds} contacts={contacts} onBond={inspectPair}/>
+        {row.hasBenzene && <Resonance/>}
+        <AtomCamera initialEye={initialEye} row={row} t={t} clouds={clouds} contacts={contacts} onBond={inspectPair} onTrial={tryApproach} trial={trial}/>
         {controls}{caption}{inspector}
       </div>}
     </dialog>{!immersive && inspector}

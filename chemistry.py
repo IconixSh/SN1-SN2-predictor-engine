@@ -213,6 +213,13 @@ def predict(smiles, solvent_name, nuc_strength, temp="Normal"):
     return scores, mol
 
 
+BENZENE_RING = Chem.MolFromSmarts("c1:c:c:c:c:c:1")
+
+
+def has_benzene_ring(mol):
+    return mol.HasSubstructMatch(BENZENE_RING)
+
+
 def aromatic_strokes(mol):
     """Pick one Kekulé drawing and the ring interior for each extra stroke."""
     rings = mol.GetRingInfo().AtomRings()
