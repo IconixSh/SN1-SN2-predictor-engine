@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 from rdkit import Chem
 from web_predict import drawing
+from chemistry import library_donor
 
 ROOT = Path(__file__).parent
 ENTRIES = json.loads((ROOT / "library_entries.json").read_text(encoding="utf8"))
@@ -114,6 +115,12 @@ def search(query,mode,online=True):
             previous["roles"]=list(dict.fromkeys(previous["roles"]+r["roles"]))
     # An exact name belongs above matches on a longer condition or synonym.
     ranked=sorted(combined.values(),key=lambda r:r["name"].casefold()!=query.casefold())
+    for row in ranked:
+        try:
+            library_donor(row["smiles"])
+            row["donor"]=not row["element"]
+        except ValueError:
+            row["donor"]=False
     return dict(results=ranked,warnings=warnings)
 
 

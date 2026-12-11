@@ -1,4 +1,6 @@
 [
+  {"id":"cyclohexanol-dehydration","reagent":"Sulfuric acid and heat","rules":[
+    {"title":"Dehydrate cyclohexanol to cyclohexene","substrate":"OC1CCCCC1","smarts":"[OH][C;R:1][C;R:2]>>[C:1]=[C:2]","reference":"https://www.chemsynthesis.com/base/chemical-structure-14588.html","publication":"https://doi.org/10.15227/orgsyn.005.0033"}]},
   {"id":"hydroxide","reagent":"Aqueous sodium hydroxide","rules":[
     {"title":"Replace a primary alkyl halide with hydroxyl","smarts":"[C;X4;H2,H3:1][Cl,Br,I]>>[C:1]O","mechanism":"SN2"}]},
   {"id":"ethanolic-base","reagent":"Ethanolic potassium hydroxide","rules":[

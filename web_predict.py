@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 from rdkit.Chem.Draw import rdMolDraw2D
 from chemistry import (Chem, FALLBACK_NUCS, SOLVENTS, aromatic_strokes, best_leaving_group,
-                       elimination_products, has_benzene_ring, model, score_substitution, products)
+                       elimination_products, has_benzene_ring, library_donor, model, score_substitution, products)
 from trajectory import Trajectory
 from elimination_trajectory import EliminationTrajectory
 
@@ -39,7 +39,13 @@ def resolve_structure(name):
 def calculate(data):
     mol = resolve_structure(data["substrate"])
     sub_smiles = Chem.MolToSmiles(mol)
-    nuc_smiles = FALLBACK_NUCS[data["nucleophile"].lower()]
+    donor_index=None
+    if data.get("nucleophileSmiles"):
+        donor,idx=library_donor(data["nucleophileSmiles"])
+        nuc_smiles=Chem.MolToSmiles(donor,rootedAtAtom=idx,canonical=False)
+        donor_index=0
+    else:
+        nuc_smiles = FALLBACK_NUCS[data["nucleophile"].lower()]
     solvent, nuc_strength, temp = data["solvent"], data["strength"], data["temperature"]
     pred, mol, evidence, allylic = score_substitution(sub_smiles, solvent, nuc_strength, temp)
     if pred is None:
@@ -64,15 +70,15 @@ def calculate(data):
         uncertainties.append("Formation of an unstabilized primary or methyl carbocation is unfavorable. Any SN1 candidate here is especially uncertain.")
     unsupported_cation = carbon_neighbors <= 1 and not allylic and not any(n.GetIsAromatic() for n in center.GetNeighbors())
     illustrative_sn1 = reaction == "SN1" and unsupported_cation
-    if nuc_smiles in ("O","CO","CCO","N") and mechanism == "Automatic":
-        uncertainties.append("Substitution shows the immediate protonated adduct. Proton transfer during reaction or workup can give the neutral product.")
+    if (nuc_smiles in ("O","CO","CCO","N") or donor_index is not None and donor.GetAtomWithIdx(idx).GetFormalCharge()==0) and mechanism == "Automatic":
+        uncertainties.append("Substitution shows the immediate charged adduct. A donor bearing hydrogen can subsequently lose a proton.")
     if mechanism == "Automatic":
-        for product, shift, score in products(sub_smiles,nuc_smiles,rearr=True):
+        for product, shift, score in products(sub_smiles,nuc_smiles,rearr=True,donor_index=donor_index):
             if unsupported_cation and not illustrative_sn1:
                 continue
             candidates.append((product,f"SN1 via {shift}",max(1,score)))
         if carbon_neighbors < 3:
-            for product, _, _ in products(sub_smiles,nuc_smiles,rearr=False):
+            for product, _, _ in products(sub_smiles,nuc_smiles,rearr=False,donor_index=donor_index):
                 candidates.append((product,"SN2 (direct)",1))
     if mechanism != "Automatic" or pred["E1/E2"] > 0:
         alkenes = elimination_products(sub_smiles)
@@ -105,7 +111,7 @@ def calculate(data):
             leaving = best_leaving_group(mol).GetIdx()
             reagent = Chem.MolFromSmiles(nuc_smiles)
             if path in ("E1", "E2"):
-                track = EliminationTrajectory(mol,reagent,product,leaving,path,model)
+                track = EliminationTrajectory(mol,reagent,product,leaving,path,model,donor_index)
                 row["cameraAtoms"] = track.camera_atoms
             else:
                 track = Trajectory(mol,reagent,product,leaving,path,model)

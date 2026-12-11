@@ -8,7 +8,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import AllChem, rdDepictor
 from molecule_builder import COMMON_NAMES
-from chemistry import has_benzene_ring
+from chemistry import has_benzene_ring, library_donor
 from web_predict import drawing, resolve_structure
 
 CATALOG = json.loads(Path(__file__).with_name("route_rules.json").read_text(encoding="utf-8"))
@@ -24,6 +24,8 @@ NAMES.update({"bromobenzene":"Brc1ccccc1","phenylboronic acid":"OB(O)c1ccccc1",
               "biphenyl":"c1ccc(-c2ccccc2)cc1"})
 DISPLAY = {Chem.CanonSmiles(smi):name for name,smi in NAMES.items()}
 MAX_VISITED = 500
+CHEMSYNTHESIS_IDS=json.loads(Path(__file__).with_name("chemsynthesis_ids.json").read_text(encoding="utf-8"))
+NAMES.update({"cyclohexanol":"OC1CCCCC1","cyclohexene":"C1=CCCCC1"})
 
 
 def resolve(value):
@@ -76,10 +78,13 @@ def schematic(inputs, product):
     return dict(symbols=symbols,start=points(start),end=points(end),before=before,after=after)
 
 
-def possible(mol, partner, enabled):
-    for group,rule,rxn in RULES:
+def possible(mol, partner, enabled, extra=None):
+    for group,rule,rxn in ([extra[:3]] if extra else [])+RULES:
         if group["id"] not in enabled: continue
-        if rxn.GetNumReactantTemplates()==2:
+        if rule.get("substrate") and Chem.MolToSmiles(mol)!=rule["substrate"]: continue
+        if group["id"]=="library-donor":
+            combinations=[(mol,extra[3])]
+        elif rxn.GetNumReactantTemplates()==2:
             if partner is None: continue
             combinations=[(mol,partner),(partner,mol)]
         else:
@@ -98,19 +103,39 @@ def possible(mol, partner, enabled):
 
 
 def plan(data):
+    target=resolve(data.get("target"))
+    result=search_route(data,Chem.MolToSmiles(target))
+    key=Chem.MolToInchiKey(target)
+    identifier=CHEMSYNTHESIS_IDS.get(key)
+    result["targetLiterature"]=dict(key=key,url=(f"https://www.chemsynthesis.com/base/chemical-structure-{identifier}.html"
+                                   if identifier else "https://www.chemsynthesis.com/text-search.html"),matched=bool(identifier))
+    return result
+
+
+def search_route(data,goal):
     start=Chem.MolToSmiles(resolve(data.get("reactant")))
-    goal=Chem.MolToSmiles(resolve(data.get("target")))
     partner=resolve(data["partner"]) if data.get("partner") else None
-    enabled=data.get("reagents"); depth=data.get("depth",4)
-    if not isinstance(enabled,list) or not enabled or any(not isinstance(x,str) or x not in {g["id"] for g in CATALOG} for x in enabled):
+    enabled=data.get("reagents",[g["id"] for g in CATALOG]); depth=data.get("depth",4)
+    selected=data.get("libraryReagent")
+    if not isinstance(enabled,list) or (not enabled and not selected) or any(not isinstance(x,str) or x not in {g["id"] for g in CATALOG} for x in enabled):
         raise ValueError("Select at least one reagent from the menu.")
+    extra=None
+    if selected:
+        donor,idx=library_donor(selected["smiles"])
+        atom=donor.GetAtomWithIdx(idx)
+        for other in donor.GetAtoms():
+            if other.GetIdx()!=idx: other.SetBoolProp("_protected",True)
+        charge=atom.GetFormalCharge()+1
+        rxn=AllChem.ReactionFromSmarts(f"[C;X4;H2,H3:1][Cl,Br,I].[#{atom.GetAtomicNum()}:2]>>[C:1][*;+{charge}:2]")
+        extra=({"id":"library-donor","reagent":selected["name"]},{"title":"Direct substitution at a primary or methyl halide"},rxn,donor)
+        enabled=[*enabled,"library-donor"]
     if type(depth) is not int or not 1<=depth<=6: raise ValueError("Choose a maximum of one to six steps.")
     if start==goal: return dict(steps=[],message="The starting material already matches the target.",visited=1)
     queue=deque([(start,0)]);parent={start:None}
     while queue:
         smi,d=queue.popleft()
         if d>=depth: continue
-        for key,group,rule,inputs,product in possible(Chem.MolFromSmiles(smi),partner,enabled):
+        for key,group,rule,inputs,product in possible(Chem.MolFromSmiles(smi),partner,enabled,extra):
             if key in parent: continue
             parent[key]=(smi,group,rule,inputs,product)
             if key==goal:
@@ -118,6 +143,7 @@ def plan(data):
                 while key!=start:
                     previous,group,rule,inputs,product=parent[key]
                     steps.append(dict(title=rule["title"],reagent=group["reagent"],reactant=previous,product=key,
+                                      reference=rule.get("reference"),publication=rule.get("publication"),
                                       name=data["target"] if key==goal else DISPLAY.get(key,key),
                                       inputSmiles=[Chem.MolToSmiles(m) for m in inputs],
                                       structures=[drawing(m) for m in inputs],image=drawing(product),

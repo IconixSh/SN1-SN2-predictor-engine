@@ -75,7 +75,32 @@ def rearrangements(mol, idx):
                     seen.add(ranks[group.GetIdx()])
     return sites
 
-def products(substrate_smiles, nuc_smiles, rearr=False):
+def library_donor(smiles):
+    """Resolve one modeled donor, retaining the charge of the active ion."""
+    if not isinstance(smiles,str) or not 0<len(smiles)<=512:
+        raise ValueError("Choose a nucleophile structure from the library.")
+    mol=Chem.MolFromSmiles(smiles)
+    if mol is None or mol.GetNumAtoms()>80:
+        raise ValueError("The nucleophile must have a valid structure of up to 80 atoms.")
+    fragments=[m for m in Chem.GetMolFrags(mol,asMols=True)
+               if Chem.MolToSmiles(m) not in ("[Na+]","[K+]","[Li+]")]
+    if len(fragments)!=1:
+        raise ValueError("Select a single donor or its sodium, potassium or lithium salt.")
+    mol=fragments[0]
+    known=Chem.MolToSmiles(mol)
+    if known in FALLBACK_NUCS.values():
+        idx=next((a.GetIdx() for a in mol.GetAtoms() if a.GetFormalCharge()<0 or a.GetSymbol() in ("O","N")),0)
+        return mol,idx
+    patterns=["[O-,S-;X1;!$(*~[C,S,P]=[O,S])]","[N;X3;+0;!$(N~[C,S,P]=[O,N,S]);!$(N~[!#6])]","[O,S;X2;H1;+0;!$(*~C=[O,S])]"]
+    sites=set()
+    for pattern in patterns:
+        sites.update(i for (i,) in mol.GetSubstructMatches(Chem.MolFromSmarts(pattern)))
+    if len(sites)!=1 or any(a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
+        raise ValueError("This model needs one identifiable donor site, such as an amine, alcohol, alkoxide or thiolate. Select a different library entry.")
+    return mol,sites.pop()
+
+
+def products(substrate_smiles, nuc_smiles, rearr=False, donor_index=None):
     mol = Chem.MolFromSmiles(substrate_smiles)
     if mol is None: return []
     lg = best_leaving_group(mol)
@@ -95,6 +120,8 @@ def products(substrate_smiles, nuc_smiles, rearr=False):
     attach_candidates = [a.GetIdx() for a in nuc.GetAtoms() if a.GetSymbol() in ("N","O","S")] or [0]
     if nuc_smiles in ("C#N", "[C-]#N"):
         attach_candidates = [next(a.GetIdx() for a in nuc.GetAtoms() if a.GetSymbol() == "C")]
+    if donor_index is not None:
+        attach_candidates=[donor_index]
     targets = [(ci, "no shift", stability_score(c), None)]
     if rearr: targets = rearrangements(core,ci)
 

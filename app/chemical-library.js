@@ -89,7 +89,7 @@ export default function ChemicalLibrary({builder=false,actions}){
             e.dataTransfer.setData(fragmentType,JSON.stringify({structure:entry.smiles,element:!!entry.element,site:active===entry?site:null}));
             e.dataTransfer.effectAllowed="copy";
           }} onFocus={()=>choose(entry)} onMouseEnter={()=>choose(entry)} onClick={()=>choose(entry)}>
-          {entry.name}<small>{entry.rules.length?"Planner supported":"Reference only"}</small></button>)}</div>
+          {entry.name}<small>{entry.rules.length?"Planner supported":entry.donor?"Substitution reagent":"Reference only"}</small></button>)}</div>
         {!state.results.length && <small>No matching chemicals. Try another name or role.</small>}</>}
     {active && <Preview key={active.name+"|"+active.smiles} entry={active} site={site} setSite={setSite} builder={builder}
       actions={(entry,at)=><>{entry.rules.length>0 && <small>Planner conditions · {entry.rules.map(id=>conditionNames[id]).join(" / ")}</small>}{actions?.(entry,at)}</>}/>}

@@ -30,7 +30,9 @@ The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an 
 
 ### Shared chemical library
 
-Search by compound name or synonym across ChEBI and PubChem, or choose **Chemical role** to see planner entries and examples directly annotated with a matching ChEBI role. The reagent menu shows the modeled conditions for supported compounds. Choosing a reference compound as an input uses its structure. Only the checked reaction rules participate in a route search.
+Search by compound name or synonym across ChEBI and PubChem, or choose **Chemical role** for role annotations. The planner searches its full modeled reagent library by default. Select a condition from a result to restrict the search, or select a substitution reagent to use its structure directly with primary or methyl halides. **Use full library** restores automatic selection. In the predictor, library results can supply the substrate or a nucleophile with one supported donor. Neutral donors form the immediate charged adduct. The model omits subsequent workup.
+
+Try **cyclohexanol → cyclohexene** using the default library. Its substrate-specific dehydration rule follows the [ChemSynthesis entry](https://www.chemsynthesis.com/base/chemical-structure-14588.html) and the [original Organic Syntheses preparation](https://doi.org/10.15227/orgsyn.005.0033). Target literature links use a small offline InChIKey index from verified compound pages and Wikidata identifiers P8508/P235. Other targets show a manual ChemSynthesis lookup. A compound-level reference alone does not establish a transformation.
 
 In the molecule builder, hover, focus, or tap a search result for a structural preview. Drag the result onto an atom, use **Attach to selected atom**, or choose **Start with this structure**. The incoming attachment site can be selected in the preview. The editor supports structures of up to 80 atoms and shows multi-component records in 2D. The predictor and stereochemistry workspaces also have a chemical-library drawer.
 

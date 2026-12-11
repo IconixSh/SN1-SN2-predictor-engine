@@ -6,7 +6,7 @@ from trajectory import fraction, unit
 
 
 class EliminationTrajectory:
-    def __init__(self, substrate, base, product, leaving, mechanism, embed):
+    def __init__(self, substrate, base, product, leaving, mechanism, embed, donor_index=None):
         self.e1 = mechanism == "E1"
         self.alpha = product.GetIntProp("alpha")
         self.beta = product.GetIntProp("beta")
@@ -69,7 +69,7 @@ class EliminationTrajectory:
 
         incoming, base_xyz, links = embed(base)
         self.offset = len(atoms)
-        base_atom = next((a for a in base.GetAtoms() if a.GetFormalCharge()<0),None)
+        base_atom = base.GetAtomWithIdx(donor_index) if donor_index is not None else next((a for a in base.GetAtoms() if a.GetFormalCharge()<0),None)
         if base_atom is None:
             base_atom = next(a for a in base.GetAtoms() if a.GetSymbol() in ("N","O"))
         local = base_atom.GetIdx()
