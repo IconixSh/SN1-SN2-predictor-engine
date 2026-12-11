@@ -12,5 +12,6 @@ export async function POST(request){
   }catch{
     return Response.json({error:"Check the molecule names and selected reagents."},{status:400});
   }
+  if(data.mode==="retro")return runWorker("retro_engine.py",data,250000);
   return runWorker("route_planner.py",data);
 }

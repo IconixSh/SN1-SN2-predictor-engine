@@ -28,6 +28,19 @@ The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an 
 
 ## Plan a reaction route
 
+The default **ORD → AiZynthFinder** mode accepts a target and an optional required starting material. It checks up to five ORD preparations by product, verifies exact isomeric structures, and excludes records already containing the target as an input. A specified start must match an input with the reactant role. This search checks individual recorded preparations. The fallback searches multistep precursor trees and requires any specified starting material to appear as a leaf; every other leaf must be in the configured stock.
+
+**Reported** identifies an ORD product record or the exact curated dehydration precedent. **Analogous** identifies a matching cyclic-alcohol dehydration edit with similar precursor and product scaffolds to that precedent. Other model steps are **Predicted**. Predicted disconnections require separate evaluation of conditions and feasibility.
+
+Install the fallback in a separate Python 3.11 environment:
+
+```sh
+pip install aizynthfinder==4.4.1
+download_public_data /path/to/models
+```
+
+Set `AIZYNTH_PYTHON` to that environment's interpreter and `AIZYNTH_CONFIG` to the downloaded config.yml before starting Next.js. The Windows preview defaults to the Miniforge environment `pathway-retro` and the config in `~/.cache/pathway-retro`. The existing **Forward reagent library** mode remains available for reagent-constrained searches and mapped animations.
+
 ### Shared chemical library
 
 Search by compound name or synonym across ChEBI and PubChem, or choose **Chemical role** for role annotations. The planner searches its full modeled reagent library by default. Select a condition from a result to restrict the search, or select a substitution reagent to use its structure directly with primary or methyl halides. **Use full library** restores automatic selection. In the predictor, library results can supply the substrate or a nucleophile with one supported donor. Neutral donors form the immediate charged adduct. The model omits subsequent workup.
