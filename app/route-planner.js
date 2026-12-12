@@ -23,11 +23,13 @@ function BondAnimation({model}){
   const positions=start.map((a,i)=>{
     const b=end[i];return !a?b:!b?a:a.map((v,k)=>v*(1-f)+b[k]*f);
   });
-  const allPoints=[...start,...end].filter(Boolean);
+  const [yaw,turn]=useState(.45),[pitch,tilt]=useState(.25);
+  const project=([x,y,z])=>[x*Math.cos(yaw)+z*Math.sin(yaw), y*Math.cos(pitch)+(x*Math.sin(yaw)-z*Math.cos(yaw))*Math.sin(pitch)];
+  const allPoints=[...start,...end].filter(Boolean).map(project);
   const bounds=[0,1].map(k=>[Math.min(...allPoints.map(p=>p[k])),Math.max(...allPoints.map(p=>p[k]))]);
   const [[xmin,xmax],[ymin,ymax]]=bounds;
   const scale=Math.min(54,460/Math.max(1,xmax-xmin),210/Math.max(1,ymax-ymin));
-  const pts=positions.map(([x,y])=>[250+(x-(xmin+xmax)/2)*scale,125-(y-(ymin+ymax)/2)*scale]);
+  const pts=positions.map(project).map(([x,y])=>[250+(x-(xmin+xmax)/2)*scale,125-(y-(ymin+ymax)/2)*scale]);
   const edges=new Map();
   for(const [key,list] of [["before",before],["after",after]]){
     for(const [a,b,n] of list){
@@ -53,7 +55,9 @@ function BondAnimation({model}){
     </svg>
     <div className="timeline"><button onClick={()=>{if(t===100)seek(0);play(!playing);}}>{playing?"Pause":"Play bond changes"}</button>
       <input type="range" aria-label="Step animation timeline" min="0" max="100" value={t} onChange={e=>{play(false);seek(+e.target.value);}}/><output>{t}%</output></div>
-    <small>Green bonds form and rust bonds break. This schematic follows the main organic product. Hydrogen transfers, byproducts and elementary intermediates are omitted.</small>
+    <label>Orbit <input type="range" min="-3.14" max="3.14" step=".02" value={yaw} onChange={e=>turn(+e.target.value)}/></label>
+    <label>Tilt <input type="range" min="-1.57" max="1.57" step=".02" value={pitch} onChange={e=>tilt(+e.target.value)}/></label>
+    <small>{model.spatial?"Aligned 3D conformers. Motion interpolates the endpoints.":"Conformer unavailable for one or more structures; planar coordinates used for those structures."} Green bonds form and rust bonds break. This schematic follows the main organic product. Hydrogen transfers, byproducts and elementary intermediates are omitted.</small>
   </div>;
 }
 
@@ -73,14 +77,13 @@ function RouteStep({step,number,MechanismViewer}){
     }catch(e){if(!controller.signal.aborted)setError(e.message);}
     finally{if(!controller.signal.aborted)setLoading(false);}
   }
-  return <li><h3>{number}. {step.title}</h3><small>{step.evidence??(step.reference?"Reported":"Predicted")}</small><p><b>{step.reagent}</b> → {step.name}</p>
-    {step.ordUrl && <a href={step.ordUrl}>View experimental ORD record</a>}
-    {step.precedent && <a href={step.precedent}>View dehydration precedent</a>}
-    {step.reference && <p>Reported preparation · <a href={step.reference}>ChemSynthesis record</a> · <a href={step.publication}>Original publication</a></p>}
+  return <li><h3>{number}. {step.title}</h3><small>{step.evidence??(step.publication?"Reported":"Predicted")}</small><p><b>{step.reagent}</b> → {step.name}</p>
+
+    {step.publication && <a href={step.publication}>Published preparation</a>}
     <div className="routeStructures">{step.structures.map((src,i)=><figure key={i}><img src={src} alt={"Input "+(i+1)}/><figcaption>{step.inputSmiles[i]}</figcaption></figure>)}
       <span aria-hidden="true">→</span><figure><img src={step.image} alt="Step product"/><figcaption>{step.product}</figcaption></figure></div>
     {step.hasBenzene && <Resonance/>}
-    {step.animation && <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"Hide bond changes":"Animate this step"}</button>}
+    {step.animation && <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"Hide bond changes":"Animate step in 3D"}</button>}
     {expanded && <BondAnimation model={step.animation}/>}
     {step.mechanism && !full && <button disabled={loading} onClick={mechanism}>{loading?"Preparing 3D…":"Show 3D "+step.mechanism+" mechanism"}</button>}
     {error && <p role="alert">{error}</p>}
@@ -89,7 +92,7 @@ function RouteStep({step,number,MechanismViewer}){
 }
 
 export default function RoutePlanner({MechanismViewer}){
-  const [form,setForm]=useState({mode:"retro",reactant:"",target:"ethanoic acid",partner:"",depth:4});
+  const [form,setForm]=useState({reactant:"",target:"ethanoic acid",partner:"",depth:4});
   const [result,setResult]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const active=useRef(null);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -103,31 +106,27 @@ export default function RoutePlanner({MechanismViewer}){
   }
   return <div className="grid routePlanner"><form onSubmit={submit}><fieldset disabled={busy}>
     <legend>Route conditions</legend>
-    <label>Planner<select value={form.mode} onChange={e=>change("mode",e.target.value)}><option value="retro">ORD → AiZynthFinder</option><option value="forward">Forward reagent library</option></select></label>
-    {[["target","Target product"],["reactant",form.mode==="retro"?"Required starting material (optional)":"Starting material"],...(form.mode==="retro"?[]:[["partner","Coupling partner (optional)"]])].map(([key,label])=>
-      <label key={key}>{label}<input placeholder="IUPAC name or SMILES" maxLength={160} required={key==="target" || key==="reactant" && form.mode==="forward"} value={form[key]} onChange={e=>change(key,e.target.value)}/></label>)}
+    {[["target","Target product"],["reactant","Starting material"],["partner","Coupling partner (optional)"]].map(([key,label])=>
+      <label key={key}>{label}<input placeholder="IUPAC name or SMILES" maxLength={160} required={key!=="partner"} value={form[key]} onChange={e=>change(key,e.target.value)}/></label>)}
     <label>Maximum steps<select value={form.depth} onChange={e=>change("depth",+e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
     <fieldset><legend>Reagent library</legend>
-      {form.mode==="forward" && <p>{form.reagents===undefined?"The planner can choose any modeled library condition.":"Selected reagents: "+[...form.reagents.map(id=>catalog.find(g=>g.id===id).reagent),form.libraryReagent?.name].filter(Boolean).join(", ")}</p>}
-      {form.mode==="forward" && form.reagents!==undefined && <button type="button" onClick={()=>{setForm({...form,reagents:undefined,libraryReagent:undefined});setResult(null);setError("");}}>Use full library</button>}
+      <p>{form.reagents===undefined?"The planner can choose any modeled library condition.":"Selected reagents: "+[...form.reagents.map(id=>catalog.find(g=>g.id===id).reagent),...(form.libraryReagents??[]).map(r=>r.name)].filter(Boolean).join(", ")}</p>
+      {form.reagents!==undefined && <button type="button" onClick={()=>{setForm({...form,reagents:undefined,libraryReagents:[]});setResult(null);setError("");}}>Use full library</button>}
       <ChemicalLibrary actions={entry=><div className="libraryActions">
-        {form.mode==="forward" && entry.rules.map(id=><button type="button" key={id} disabled={form.reagents?.includes(id)}
+        {entry.rules.map(id=><button type="button" key={id} disabled={form.reagents?.includes(id)}
           onClick={()=>change("reagents",[...(form.reagents??[]),id])}>Use {catalog.find(g=>g.id===id).reagent}</button>)}
-        {form.mode==="forward" && entry.donor && <button type="button" onClick={()=>{setForm({...form,reagents:form.reagents??[],libraryReagent:{name:entry.name,smiles:entry.smiles}});setResult(null);setError("");}}>Use as substitution reagent</button>}
-        {entry.smiles && [["reactant","Starting material"],["target","Target product"],["partner","Coupling partner"]].filter(([key])=>key!=="partner" || form.mode==="forward").map(([key,label])=>
+        {entry.donor && <button type="button" onClick={()=>{setForm({...form,reagents:form.reagents??[],libraryReagents:[...(form.libraryReagents??[]).filter(r=>r.smiles!==entry.smiles),{name:entry.name,smiles:entry.smiles}]});setResult(null);setError("");}}>Use as substitution reagent</button>}
+        {entry.smiles && [["reactant","Starting material"],["target","Target product"],["partner","Coupling partner"]].map(([key,label])=>
           <button type="button" key={key} onClick={()=>change(key,entry.smiles)}>Use as {label.toLowerCase()}</button>)}
       </div>}/></fieldset>
     <button className="primary">{busy?"Searching…":"Find route"}</button>
   </fieldset></form>
   <section className="analysis" aria-busy={busy}><h2>Reaction sequence</h2>
     {error && <p role="alert">{error}</p>}
-    {!result && !error && <p>{busy?"Checking reachable intermediates…":"Enter your target. Add a starting material to require its use."}</p>}
+    {!result && !error && <p>{busy?"Checking reachable intermediates…":"Enter a starting material and target. Select reagents to restrict this conversion."}</p>}
     {result?.message && <p role="status">{result.message}</p>}
-    {result?.targetLiterature && <p><a href={result.targetLiterature.url} target="_blank" rel="noreferrer">
-      {result.targetLiterature.matched?"Target compound in ChemSynthesis":"Look up the target in ChemSynthesis"}</a>
-      {!result.targetLiterature.matched && <> · Target InChIKey <code>{result.targetLiterature.key}</code></>}</p>}
     {!!result?.steps.length && <><p>{result.steps.length}-step route.</p>
       <ol className="routeSteps">{result.steps.map((step,i)=><RouteStep key={i} step={step} number={i+1} MechanismViewer={MechanismViewer}/>)}</ol></>}
-    {form.mode==="forward" && <small>The search matches functional groups and exact target graphs, including specified stereochemistry. Site selectivity, reagent compatibility, yields and experimental feasibility require review. A partner can supply the second reactant for esterification or Suzuki coupling.</small>}
+    <small>The search matches functional groups and exact target graphs, including specified stereochemistry. Site selectivity, reagent compatibility, yields and experimental feasibility require review. A partner can supply the second reactant for esterification or Suzuki coupling.</small>
   </section></div>;
 }

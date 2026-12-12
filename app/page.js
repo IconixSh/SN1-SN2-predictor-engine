@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Builder from "./builder";
 import RoutePlanner from "./route-planner";
 import ChemicalLibrary from "./chemical-library";
+import StereoCompare from "./stereo-compare";
 import Resonance from "./resonance";
 import {animateTrial} from "./approach-trial";
 import {aromaticCaption, aromaticSegments} from "./aromatic-bonds";
@@ -238,6 +239,8 @@ function Results({result}){
 export default function Page(){
   const [form,setForm]=useState(initial),[result,setResult]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [mode,setMode]=useState("Predictor");
+  const [pair,setPair]=useState({a:"",b:""}),[buildSlot,setBuildSlot]=useState(null);
+  const setStructure=(k,value)=>setPair(prev=>({...prev,[k]:value}));
   function fromBuilder(substrate,reaction){
     setForm({...form,substrate,reaction}); setError("");setResult(null);setMode("Predictor");
   }
@@ -251,14 +254,14 @@ export default function Page(){
   return <main><header className="masthead"><strong>Reaction Pathway Predictor</strong>
     <nav className="workModes" aria-label="Workspace">{["Predictor","Molecule builder","Stereochemistry","Route planner"].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v}</button>)}</nav></header>
   <h1>{mode==="Predictor"?"Reaction notebook":mode}</h1>
-  {(mode==="Predictor"||mode==="Stereochemistry") && <details className="workspaceLibrary"><summary>Search the chemical library</summary>
+  {mode==="Predictor" && <details className="workspaceLibrary"><summary>Search the chemical library</summary>
     <ChemicalLibrary actions={entry=>entry.smiles && <div className="libraryActions"><button type="button" onClick={()=>fromBuilder(entry.smiles,"Compare pathways")}>Use as predictor substrate</button>
       <button type="button" disabled={!entry.donor} onClick={()=>{setForm({...form,nucleophile:entry.name,nucleophileSmiles:entry.smiles});setResult(null);setError("");setMode("Predictor");}}>Use as nucleophile</button>
       {!entry.donor && <small>No single supported donor site in this structure.</small>}</div>}/>
   </details>}
-  {mode==="Stereochemistry" && <StereoDemo/>}
+  {mode==="Stereochemistry" && <><StereoCompare values={pair} change={setStructure} build={k=>{setBuildSlot(k);setMode("Molecule builder");}}/><StereoDemo/></>}
   {mode==="Route planner" && <RoutePlanner MechanismViewer={Results}/>}
-  <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
+  <div hidden={mode!=="Molecule builder"}><Builder useMolecule={fromBuilder} stereoSlot={buildSlot} useStereo={s=>{setStructure(buildSlot,s);setBuildSlot(null);setMode("Stereochemistry");}}/></div><div hidden={mode!=="Predictor"}><div className="grid"><form onSubmit={predict}><h2>Reaction conditions</h2><label>Substrate <small>IUPAC name or SMILES</small><input required maxLength={160} value={form.substrate} onChange={e=>setForm({...form,substrate:e.target.value})}/></label>
   <label>Reaction<select value={form.reaction||"Compare pathways"} onChange={e=>setForm({...form,reaction:e.target.value})}>{["Compare pathways","SN1","SN2","E1","E2"].map(v=><option key={v}>{v}</option>)}</select></label>
   {Object.entries(options).map(([key,values])=><label key={key}>{key==="strength"?(form.reaction?.startsWith("E")?"Base strength":"Nucleophile strength"):key==="nucleophile"&&form.reaction?.startsWith("E")?"Base":key}<select value={form[key]} onChange={e=>setForm({...form,...(key==="nucleophile"?{nucleophileSmiles:undefined}:{}),[key]:e.target.value})}>{key==="nucleophile" && form.nucleophileSmiles && !values.includes(form.nucleophile) && <option>{form.nucleophile}</option>}{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
   <button className="primary" disabled={busy}>{busy?"Predicting…":"Predict reaction →"}</button></form>

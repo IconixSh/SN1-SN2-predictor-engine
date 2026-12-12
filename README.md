@@ -28,24 +28,12 @@ The server uses the active environment's `python`. Set `PREDICTOR_PYTHON` to an 
 
 ## Plan a reaction route
 
-The default **ORD → AiZynthFinder** mode accepts a target and an optional required starting material. It checks up to five ORD preparations by product, verifies exact isomeric structures, and excludes records already containing the target as an input. A specified start must match an input with the reactant role. This search checks individual recorded preparations. The fallback searches multistep precursor trees and requires any specified starting material to appear as a leaf; every other leaf must be in the configured stock.
-
-**Reported** identifies an ORD product record or the exact curated dehydration precedent. **Analogous** identifies a matching cyclic-alcohol dehydration edit with similar precursor and product scaffolds to that precedent. Other model steps are **Predicted**. Predicted disconnections require separate evaluation of conditions and feasibility.
-
-Install the fallback in a separate Python 3.11 environment:
-
-```sh
-pip install aizynthfinder==4.4.1 pyarrow==18.1.0 onnxruntime==1.23.2
-download_public_data /path/to/models
-```
-
-Set `AIZYNTH_PYTHON` to that environment's interpreter and `AIZYNTH_CONFIG` to the downloaded config.yml before starting Next.js. The Windows preview defaults to the Miniforge environment `pathway-retro` and the config in `~/.cache/pathway-retro`. The existing **Forward reagent library** mode remains available for reagent-constrained searches and mapped animations.
+The active planner searches forward from a starting material to a target. Select conditions or substitution reagents from the library to restrict a conversion. Each step includes a scrubbable view of its atom-mapped conformers.
 
 ### Shared chemical library
 
 Search by compound name or synonym across ChEBI and PubChem, or choose **Chemical role** for role annotations. The planner searches its full modeled reagent library by default. Select a condition from a result to restrict the search, or select a substitution reagent to use its structure directly with primary or methyl halides. **Use full library** restores automatic selection. In the predictor, library results can supply the substrate or a nucleophile with one supported donor. Neutral donors form the immediate charged adduct. The model omits subsequent workup.
 
-Try **cyclohexanol → cyclohexene** using the default library. Its substrate-specific dehydration rule follows the [ChemSynthesis entry](https://www.chemsynthesis.com/base/chemical-structure-14588.html) and the [original Organic Syntheses preparation](https://doi.org/10.15227/orgsyn.005.0033). Target literature links use a small offline InChIKey index from verified compound pages and Wikidata identifiers P8508/P235. Other targets show a manual ChemSynthesis lookup. A compound-level reference alone does not establish a transformation.
 
 In the molecule builder, hover, focus, or tap a search result for a structural preview. Drag the result onto an atom, use **Attach to selected atom**, or choose **Start with this structure**. The incoming attachment site can be selected in the preview. The editor supports structures of up to 80 atoms and shows multi-component records in 2D. The predictor and stereochemistry workspaces also have a chemical-library drawer.
 

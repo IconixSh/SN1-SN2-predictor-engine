@@ -9,7 +9,7 @@ class LibrarySynthesis(unittest.TestCase):
         result=plan({"reactant":"cyclohexanol","target":"cyclohexene"})
         step,=result["steps"]
         self.assertTrue(step["publication"].endswith("005.0033"))
-        self.assertEqual(step["reference"],result["targetLiterature"]["url"])
+        self.assertNotIn("targetLiterature",result)
         self.assertFalse(plan({"reactant":"CCO","target":"C=C","reagents":["cyclohexanol-dehydration"]})["steps"])
 
     def test_searched_salt_supplies_ether_fragment(self):

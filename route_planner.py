@@ -24,7 +24,6 @@ NAMES.update({"bromobenzene":"Brc1ccccc1","phenylboronic acid":"OB(O)c1ccccc1",
               "biphenyl":"c1ccc(-c2ccccc2)cc1"})
 DISPLAY = {Chem.CanonSmiles(smi):name for name,smi in NAMES.items()}
 MAX_VISITED = 500
-CHEMSYNTHESIS_IDS=json.loads(Path(__file__).with_name("chemsynthesis_ids.json").read_text(encoding="utf-8"))
 NAMES.update({"cyclohexanol":"OC1CCCCC1","cyclohexene":"C1=CCCCC1"})
 
 
@@ -39,16 +38,28 @@ def resolve(value):
 
 
 def layout(mol):
-    copy=Chem.Mol(mol)
-    rdDepictor.Compute2DCoords(copy)
-    return copy.GetConformer().GetPositions()[:,:2].copy()
+    copy=Chem.AddHs(Chem.Mol(mol))
+    params=AllChem.ETKDGv3()
+    params.randomSeed=182
+    if AllChem.EmbedMolecule(copy,params)<0:
+        params.useRandomCoords=True
+        if AllChem.EmbedMolecule(copy,params)<0:
+            rdDepictor.Compute2DCoords(copy)
+            return copy.GetConformer().GetPositions()[:mol.GetNumAtoms()].copy(),False
+    if AllChem.MMFFHasAllMoleculeParams(copy):
+        AllChem.MMFFOptimizeMolecule(copy)
+    elif AllChem.UFFHasAllMoleculeParams(copy):
+        AllChem.UFFOptimizeMolecule(copy)
+    return copy.GetConformer().GetPositions()[:mol.GetNumAtoms()].copy(),True
 
 
 def schematic(inputs, product):
     """Align the endpoint drawings by RDKit reaction atom correspondence."""
     start=[]; end=[]; symbols=[]; before=[]; after=[]; sources={}
+    spatial=True
     for slot,mol in enumerate(inputs):
-        xy=layout(mol)
+        xy,embedded=layout(mol)
+        spatial &= embedded
         xy[:,0]+=max((p[0] for p in start),default=-2)+2-xy[:,0].min()
         offset=len(start)
         for i,atom in enumerate(mol.GetAtoms()):
@@ -56,7 +67,8 @@ def schematic(inputs, product):
             start.append(xy[i]); end.append(None); symbols.append(atom.GetSymbol())
         before.extend([[offset+b.GetBeginAtomIdx(),offset+b.GetEndAtomIdx(),b.GetBondTypeAsDouble()]
                        for b in mol.GetBonds()])
-    xy=layout(product)
+    xy,embedded=layout(product)
+    spatial &= embedded
     ids={}
     for atom in product.GetAtoms():
         if atom.HasProp("react_atom_idx"):
@@ -75,15 +87,15 @@ def schematic(inputs, product):
     for b in product.GetBonds():
         after.append([ids[b.GetBeginAtomIdx()],ids[b.GetEndAtomIdx()],b.GetBondTypeAsDouble()])
     def points(values): return [None if p is None else p.round(3).tolist() for p in values]
-    return dict(symbols=symbols,start=points(start),end=points(end),before=before,after=after)
+    return dict(spatial=bool(spatial),symbols=symbols,start=points(start),end=points(end),before=before,after=after)
 
 
 def possible(mol, partner, enabled, extra=None):
-    for group,rule,rxn in ([extra[:3]] if extra else [])+RULES:
+    for group,rule,rxn in (extra or [])+RULES:
         if group["id"] not in enabled: continue
         if rule.get("substrate") and Chem.MolToSmiles(mol)!=rule["substrate"]: continue
-        if group["id"]=="library-donor":
-            combinations=[(mol,extra[3])]
+        if group["id"].startswith("library-donor-"):
+            combinations=[(mol,group["donor"])]
         elif rxn.GetNumReactantTemplates()==2:
             if partner is None: continue
             combinations=[(mol,partner),(partner,mol)]
@@ -104,31 +116,27 @@ def possible(mol, partner, enabled, extra=None):
 
 def plan(data):
     target=resolve(data.get("target"))
-    result=search_route(data,Chem.MolToSmiles(target))
-    key=Chem.MolToInchiKey(target)
-    identifier=CHEMSYNTHESIS_IDS.get(key)
-    result["targetLiterature"]=dict(key=key,url=(f"https://www.chemsynthesis.com/base/chemical-structure-{identifier}.html"
-                                   if identifier else "https://www.chemsynthesis.com/text-search.html"),matched=bool(identifier))
-    return result
+    return search_route(data,Chem.MolToSmiles(target))
 
 
 def search_route(data,goal):
     start=Chem.MolToSmiles(resolve(data.get("reactant")))
     partner=resolve(data["partner"]) if data.get("partner") else None
     enabled=data.get("reagents",[g["id"] for g in CATALOG]); depth=data.get("depth",4)
-    selected=data.get("libraryReagent")
+    selected=data.get("libraryReagents",[]) or ([data["libraryReagent"]] if data.get("libraryReagent") else [])
     if not isinstance(enabled,list) or (not enabled and not selected) or any(not isinstance(x,str) or x not in {g["id"] for g in CATALOG} for x in enabled):
         raise ValueError("Select at least one reagent from the menu.")
-    extra=None
-    if selected:
+    extra=[]
+    for i,selected in enumerate(selected):
         donor,idx=library_donor(selected["smiles"])
         atom=donor.GetAtomWithIdx(idx)
         for other in donor.GetAtoms():
             if other.GetIdx()!=idx: other.SetBoolProp("_protected",True)
         charge=atom.GetFormalCharge()+1
         rxn=AllChem.ReactionFromSmarts(f"[C;X4;H2,H3:1][Cl,Br,I].[#{atom.GetAtomicNum()}:2]>>[C:1][*;+{charge}:2]")
-        extra=({"id":"library-donor","reagent":selected["name"]},{"title":"Direct substitution at a primary or methyl halide"},rxn,donor)
-        enabled=[*enabled,"library-donor"]
+        key=f"library-donor-{i}"
+        extra.append(({"id":key,"reagent":selected["name"],"donor":donor},{"title":"Direct substitution at a primary or methyl halide"},rxn))
+        enabled=[*enabled,key]
     if type(depth) is not int or not 1<=depth<=6: raise ValueError("Choose a maximum of one to six steps.")
     if start==goal: return dict(steps=[],message="The starting material already matches the target.",visited=1)
     queue=deque([(start,0)]);parent={start:None}
@@ -143,7 +151,7 @@ def search_route(data,goal):
                 while key!=start:
                     previous,group,rule,inputs,product=parent[key]
                     steps.append(dict(title=rule["title"],reagent=group["reagent"],reactant=previous,product=key,
-                                      reference=rule.get("reference"),publication=rule.get("publication"),
+                                      publication=rule.get("publication"),
                                       name=data["target"] if key==goal else DISPLAY.get(key,key),
                                       inputSmiles=[Chem.MolToSmiles(m) for m in inputs],
                                       structures=[drawing(m) for m in inputs],image=drawing(product),

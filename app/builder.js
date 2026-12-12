@@ -16,7 +16,7 @@ async function request(actions,lookup=false,signal){
   return data;
 }
 
-export default function Builder({useMolecule}){
+export default function Builder({useMolecule,stereoSlot,useStereo}){
   const [actions,history]=useState([]),[mol,setMol]=useState(null),[anchor,select]=useState(0);
   const [item,setItem]=useState("C"),[order,setOrder]=useState(1),[other,setOther]=useState(0);
   const [busy,setBusy]=useState(true),[error,setError]=useState(""),[name,setName]=useState("");
@@ -111,6 +111,6 @@ export default function Builder({useMolecule}){
     {mol && <><p><b>IUPAC name</b> <span role="status">{name}</span></p><p><b>SMILES</b> <code>{mol.smiles}</code></p>
       <label>Reaction<select value={reaction} onChange={e=>setReaction(e.target.value)}>
         <option>Compare pathways</option><option>SN1</option><option>SN2</option><option>E1</option><option>E2</option></select></label>
-      <button className="primary" disabled={busy} onClick={()=>useMolecule(mol.smiles,reaction)}>Use molecule in reaction conditions</button></>}
+      {stereoSlot && <button disabled={busy} onClick={()=>useStereo(mol.smiles)}>Use as stereochemistry molecule {stereoSlot.toUpperCase()}</button>}<button className="primary" disabled={busy} onClick={()=>useMolecule(mol.smiles,reaction)}>Use molecule in reaction conditions</button></>}
   </div></div></section>;
 }
