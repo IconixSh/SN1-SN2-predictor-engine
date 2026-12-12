@@ -10,6 +10,7 @@ from rdkit.Chem import AllChem, rdDepictor
 from molecule_builder import COMMON_NAMES
 from chemistry import has_benzene_ring, library_donor
 from web_predict import drawing, resolve_structure
+from patent_reactions import exact as patent_example
 
 CATALOG = json.loads(Path(__file__).with_name("route_rules.json").read_text(encoding="utf-8"))
 RULES = [(group, rule, AllChem.ReactionFromSmarts(rule["smarts"]))
@@ -61,6 +62,8 @@ def schematic(inputs, product):
     """Align the endpoint drawings by RDKit reaction atom correspondence."""
     start=[]; end=[]; symbols=[]; before=[]; after=[]; sources={}
     spatial=True
+    inputs=[Chem.AddHs(m) for m in inputs]
+    product=Chem.AddHs(product)
     for slot,mol in enumerate(inputs):
         xy,embedded=layout(mol)
         spatial &= embedded
@@ -84,6 +87,17 @@ def schematic(inputs, product):
         u,_,vt=np.linalg.svd((target-target.mean(0)).T @ (original-original.mean(0)))
         if np.linalg.det(u@vt)<0: u[:,-1]*=-1
         xy=(xy-target.mean(0))@(u@vt)+original.mean(0)
+    # Keep hydrogens on retained atoms paired with the nearest endpoint.
+    for atom in product.GetAtoms():
+        if not atom.HasProp("react_atom_idx"): continue
+        slot=atom.GetIntProp("react_idx")
+        original_atom=inputs[slot].GetAtomWithIdx(atom.GetIntProp("react_atom_idx"))
+        available=[sources[slot,h.GetIdx()] for h in original_atom.GetNeighbors() if h.GetAtomicNum()==1]
+        for h in atom.GetNeighbors():
+            if h.GetAtomicNum()!=1 or not available: continue
+            j=min(available,key=lambda k:np.linalg.norm(start[k]-xy[h.GetIdx()]))
+            ids[h.GetIdx()]=j
+            available.remove(j)
     for i,atom in enumerate(product.GetAtoms()):
         if i not in ids:
             ids[i]=len(start);start.append(None);end.append(None);symbols.append(atom.GetSymbol())
@@ -99,6 +113,7 @@ def possible(mol, partner, enabled, extra=None):
     for group,rule,rxn in (extra or [])+RULES:
         if group["id"] not in enabled: continue
         if group.get("singleHandle") and len(heteroatoms)!=1: continue
+        if rule.get("elements") and sorted(heteroatoms)!=sorted(rule["elements"]): continue
         if group.get("organomagnesium") and sorted(heteroatoms) not in ([12,17],[12,35]): continue
         if group.get("monoalkene") or group["id"]=="hydroboration-oxidation":
             if any(a.GetAtomicNum()!=6 or a.GetFormalCharge() or a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
@@ -109,8 +124,10 @@ def possible(mol, partner, enabled, extra=None):
         if group["id"].startswith("library-donor-"):
             combinations=[(mol,group["donor"])]
         elif rxn.GetNumReactantTemplates()==2:
-            if partner is None: continue
-            combinations=[(mol,partner),(partner,mol)]
+            other=mol if rule.get("homocoupling") else partner
+            if rule.get("partner"): other=Chem.MolFromSmiles(rule["partner"])
+            if other is None: continue
+            combinations=[(mol,other)] if rule.get("partner") or rule.get("homocoupling") else [(mol,other),(other,mol)]
         else:
             combinations=[(mol,)]
         for inputs in combinations:
@@ -128,13 +145,42 @@ def possible(mol, partner, enabled, extra=None):
 
 def plan(data):
     target=resolve(data.get("target"))
-    return search_route(data,Chem.MolToSmiles(target))
-
-
-def search_route(data,goal):
+    goal=Chem.MolToSmiles(target)
     start=Chem.MolToSmiles(resolve(data.get("reactant")))
+    result=search_route(data,goal,start)
+    if start==goal or result["steps"] or data.get("reagents") is not None or data.get("libraryReagents") or data.get("libraryReagent"):
+        return result
+    record=patent_example(start,goal)
+    if not record: return result
+    if data.get("partner") and Chem.MolToSmiles(resolve(data["partner"])) not in record["inputs"]:
+        return result
+    inputs=[Chem.MolFromSmiles(s) for s in record["inputs"]]
+    step=dict(title="Conversion extracted from a patent",evidence="Patent record",reactant=start,product=goal,
+              name=data["target"],inputSmiles=record["inputs"],structures=[drawing(m) for m in inputs],
+              image=drawing(target),publication=record["url"],reagent=", ".join(record["agents"]) or "Agents unspecified",
+              rationale="The source lists these reactants and the target together. Check the source for conditions, selectivity and experimental context.")
+    if sum(m.GetNumHeavyAtoms() for m in inputs)<=80:
+        from rdkit.Chem import rdFMCS
+        # Highlight only a shared scaffold of the specified starting material.
+        # Patent rows in this dataset lack validated atom correspondences.
+        slot=record["inputs"].index(start)
+        shared=rdFMCS.FindMCS([inputs[slot],target],timeout=1,ringMatchesRingOnly=True,completeRingsOnly=True)
+        if shared.numAtoms and not shared.canceled:
+            query=Chem.MolFromSmarts(shared.smartsString)
+            pairs=zip(inputs[slot].GetSubstructMatch(query),target.GetSubstructMatch(query))
+            for i,j in pairs:
+                atom=target.GetAtomWithIdx(j)
+                atom.SetIntProp("react_atom_idx",i)
+                atom.SetIntProp("react_idx",slot)
+            step["animation"]=schematic(inputs,target)
+            step["rationale"]+=" The animation aligns an inferred common scaffold. Other atoms are shown only in their recorded endpoints."
+    return dict(steps=[step],visited=result["visited"])
+
+
+def search_route(data,goal,start=None):
+    if start is None: start=Chem.MolToSmiles(resolve(data.get("reactant")))
     partner=resolve(data["partner"]) if data.get("partner") else None
-    enabled=data.get("reagents",[g["id"] for g in CATALOG]); depth=data.get("depth",4)
+    enabled=data.get("reagents",[g["id"] for g in CATALOG]); depth=data.get("depth",6)
     selected=data.get("libraryReagents",[]) or ([data["libraryReagent"]] if data.get("libraryReagent") else [])
     if not isinstance(enabled,list) or (not enabled and not selected) or any(not isinstance(x,str) or x not in {g["id"] for g in CATALOG} for x in enabled):
         raise ValueError("Select at least one reagent from the menu.")
@@ -147,7 +193,9 @@ def search_route(data,goal):
         charge=atom.GetFormalCharge()+1
         rxn=AllChem.ReactionFromSmarts(f"[C;X4;H2,H3:1][Cl,Br,I].[#{atom.GetAtomicNum()}:2]>>[C:1][*;+{charge}:2]")
         key=f"library-donor-{i}"
-        extra.append(({"id":key,"reagent":selected["name"],"donor":donor},{"title":"Direct substitution at a primary or methyl halide"},rxn))
+        extra.append(({"id":key,"reagent":selected["name"],"donor":donor},
+                      {"title":"Direct substitution at a primary or methyl halide","mechanism":"SN2","donor":selected["smiles"],
+                       "why":"The selected donor forms a bond at the carbon bearing the leaving group."},rxn))
         enabled=[*enabled,key]
     if type(depth) is not int or not 1<=depth<=6: raise ValueError("Choose a maximum of one to six steps.")
     if start==goal: return dict(steps=[],message="The starting material already matches the target.",visited=1)
@@ -164,11 +212,13 @@ def search_route(data,goal):
                     previous,group,rule,inputs,product=parent[key]
                     steps.append(dict(title=rule["title"],reagent=group["reagent"],reactant=previous,product=key,
                                       publication=rule.get("publication"),
+                                      rationale=rule.get("why",group.get("why")),reference=group.get("reference"),
                                       name=data["target"] if key==goal else DISPLAY.get(key,key),
                                       inputSmiles=[Chem.MolToSmiles(m) for m in inputs],
                                       structures=[drawing(m) for m in inputs],image=drawing(product),
                                       hasBenzene=any(has_benzene_ring(m) for m in (*inputs, product)),
-                                      animation=schematic(inputs,product),mechanism=rule.get("mechanism")))
+                                      animation=schematic(inputs,product),mechanism=rule.get("mechanism"),
+                                      donor=rule.get("donor"),solvent=rule.get("solvent")))
                     key=previous
                 return dict(steps=steps[::-1],visited=len(parent))
             if len(parent)>=MAX_VISITED:

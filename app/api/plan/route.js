@@ -15,5 +15,5 @@ export async function POST(request){
     return Response.json({error:"Check the molecule names and selected reagents."},{status:400});
   }
   if(data.mode==="retro")return Response.json({error:"Retrosynthesis is paused. Use the forward planner."},{status:400});
-  return runWorker("route_planner.py",data);
+  return runWorker(data.mode==="precedent"?"route_precedent.py":"route_planner.py",data);
 }

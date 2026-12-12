@@ -10,6 +10,23 @@ def search(start, target, reagents=None, partner="", depth=4):
 
 
 class RoutePlannerTests(unittest.TestCase):
+    def test_mapped_atoms_include_partner_and_attached_hydrogens(self):
+        row,=search("CC=O","CC(O)C",["carbonyl-addition"])["steps"]
+        model=row["animation"]
+        self.assertEqual(len(row["inputSmiles"]),2)
+        self.assertTrue(any(symbol=="H" and a and b for symbol,a,b in zip(model["symbols"],model["start"],model["end"])))
+        self.assertEqual(sum(symbol=="C" and a is not None and b is not None for symbol,a,b in zip(model["symbols"],model["start"],model["end"])),3)
+
+    def test_patent_fallback_preserves_reagent_restrictions(self):
+        record=dict(inputs=["OCCCBr","CS(=O)(=O)Cl"],agents=["CCN(CC)CC"],url="https://example.org/record")
+        with patch("route_planner.patent_example",return_value=record) as lookup:
+            query=dict(reactant="OCCCBr",target="CS(=O)(=O)OCCCBr",depth=1)
+            step,=plan(query)["steps"]
+            self.assertEqual(step["evidence"],"Patent record")
+            self.assertTrue(step["animation"]["spatial"])
+            self.assertFalse(plan(dict(query,reagents=["hydroxide"]))["steps"])
+            self.assertEqual(lookup.call_count,1)
+
     def test_chain_extension_and_ring_positions(self):
         for a,b in [("CCO","CCC#N"),("CCCl","CCC(=O)O"),("CCBr","CCCO"),("c1ccccc1","Nc1ccccc1")]:
             self.assertTrue(search(a,b)["steps"])

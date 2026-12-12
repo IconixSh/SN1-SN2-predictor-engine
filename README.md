@@ -84,6 +84,22 @@ predictor that bridges chemistry knowledge and software engineering.
 
 ## Built With
 
+The forward planner can consult an offline index of patent reactions when its
+transformation search runs out of candidates. To build the index, activate the
+project's RDKit environment and run these commands from this directory.
+
+```sh
+python -m pip install duckdb
+python patent_reactions.py --download
+```
+
+The importer reads the three raw-data splits of the
+[USPTO patent reaction dataset](https://huggingface.co/datasets/jablonkagroup/uspto).
+It indexes the specified reactants separately from agents and links matches to
+the source row. The viewer can also look up an exact step in ORD. Rules and the
+patent index work offline. The 3D atom view interpolates aligned structures,
+and the dedicated substitution and elimination viewers illustrate mechanism stages.
+
 - **Python** — core programming language
 - **RDKit** — open-source cheminformatics library for molecular structure 
   analysis

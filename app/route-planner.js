@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import catalog from "../route_rules.json";
 import Resonance from "./resonance";
 import ChemicalLibrary from "./chemical-library";
+import RouteAtoms from "./route-atoms";
 
 async function post(path,body,signal){
   const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal});
@@ -12,6 +13,7 @@ async function post(path,body,signal){
 }
 
 function BondAnimation({model}){
+  const [projection,setProjection]=useState(false);
   const [t,seek]=useState(0),[playing,play]=useState(false);
   useEffect(()=>{
     if(!playing)return;
@@ -38,7 +40,9 @@ function BondAnimation({model}){
     }
   }
   return <div className="routeAnimation">
-    <svg role="img" aria-label="Animated heavy-atom bond changes" viewBox="0 0 500 250">
+    <button onClick={()=>setProjection(!projection)}>{projection?"Show 3D atoms":"Show projected bonds"}</button>
+    {!projection && <RouteAtoms model={model} fraction={f}/>}
+    {projection && <svg role="img" aria-label="Projected atom and bond changes" viewBox="0 0 500 250">
       {Array.from(edges,([id,{a,b,before:n,after:m}])=>{
         const [x,y]=pts[a],[u,v]=pts[b],len=Math.hypot(u-x,v-y)||1;
         const total=Math.ceil(Math.max(n,m));
@@ -52,13 +56,26 @@ function BondAnimation({model}){
       })}
       {pts.map(([x,y],i)=><g key={i} opacity={!start[i]?f:!end[i]?1-f:1}>
         <circle cx={x} cy={y} r="8" fill="#faf8ee"/><text x={x} y={y+4} textAnchor="middle" fontSize="12">{symbols[i]}</text></g>)}
-    </svg>
+    </svg>}
     <div className="timeline"><button onClick={()=>{if(t===100)seek(0);play(!playing);}}>{playing?"Pause":"Play bond changes"}</button>
       <input type="range" aria-label="Step animation timeline" min="0" max="100" value={t} onChange={e=>{play(false);seek(+e.target.value);}}/><output>{t}%</output></div>
-    <label>Orbit <input type="range" min="-3.14" max="3.14" step=".02" value={yaw} onChange={e=>turn(+e.target.value)}/></label>
-    <label>Tilt <input type="range" min="-1.57" max="1.57" step=".02" value={pitch} onChange={e=>tilt(+e.target.value)}/></label>
-    <small>{model.spatial?"Aligned 3D conformers. Motion interpolates the endpoints.":"Conformer unavailable for one or more structures; planar coordinates used for those structures."} Green bonds form and rust bonds break. This schematic follows the main organic product. Hydrogen transfers, byproducts and elementary intermediates are omitted.</small>
+    {projection && <><label>Orbit <input type="range" min="-3.14" max="3.14" step=".02" value={yaw} onChange={e=>turn(+e.target.value)}/></label>
+    <label>Tilt <input type="range" min="-1.57" max="1.57" step=".02" value={pitch} onChange={e=>tilt(+e.target.value)}/></label></>}
+    <small>{model.spatial?"Drag to orbit and scroll to zoom. Motion interpolates modeled endpoint structures.":"Planar coordinates were used where a 3D conformer was unavailable."} Small white atoms are hydrogen. Green bonds form and rust bonds break. Atoms entering or leaving the modeled structures fade. Elementary intermediates and byproducts require separate mechanism data.</small>
   </div>;
+}
+
+function Precedent({reactant,target}){
+  const [record,show]=useState(null),[busy,setBusy]=useState(false);
+  async function find(){
+    setBusy(true);
+    try{show(await post("/api/plan",{reactant,target,mode:"precedent"}));}
+    catch(e){show({message:e.message});}
+    finally{setBusy(false);}
+  }
+  return <div><button type="button" disabled={busy} onClick={find}>{busy?"Checking reaction records…":"Find experimental precedent"}</button>
+    {record && <p role="status">{record.message} {record.url && <a href={record.url}>Open reaction record</a>}</p>}
+    {record?.inputs && <details><summary>Recorded participants</summary><p>{record.inputs.join(" · ")}</p>{record.image && <img src={record.image} alt="Product identified in the reaction record"/>}</details>}</div>;
 }
 
 function RouteStep({step,number,MechanismViewer}){
@@ -69,8 +86,8 @@ function RouteStep({step,number,MechanismViewer}){
     setLoading(true);setError("");
     const controller=new AbortController();active.current=controller;
     try{
-      const result=await post("/api/predict",{substrate:step.reactant,reaction:step.mechanism,nucleophile:"Hydroxide",
-        solvent:step.mechanism==="E2"?"Ethanol":"Water",strength:"strong",temperature:step.mechanism==="E2"?"High":"Normal"},controller.signal);
+      const result=await post("/api/predict",{substrate:step.reactant,reaction:step.mechanism,nucleophile:"Hydroxide",nucleophileSmiles:step.donor,
+        solvent:step.solvent??(step.mechanism==="E2"?"Ethanol":"Water"),strength:"strong",temperature:step.mechanism==="E2"?"High":"Normal"},controller.signal);
       const row=result.rows.find(r=>r.smiles===step.product && r.family===step.mechanism && r.frames.length);
       if(!row){throw Error("A 3D trajectory for this exact product is unavailable. The bond-change animation is available above.");}
       setFull({...result,rows:[{...row,percent:null}],scores:{},explanations:{},context:"",uncertainties:result.uncertainties});
@@ -79,20 +96,22 @@ function RouteStep({step,number,MechanismViewer}){
   }
   return <li><h3>{number}. {step.title}</h3><small>{step.evidence??(step.publication?"Reported":"Predicted")}</small><p><b>{step.reagent}</b> → {step.name}</p>
 
-    {step.publication && <a href={step.publication}>Published preparation</a>}
+    {step.publication && <a href={step.publication}>Open source record</a>}
+    {step.rationale && <p>{step.rationale} {step.reference && <a href={step.reference}>Reaction background</a>}</p>}
+    <Precedent reactant={step.reactant} target={step.product}/>
     <div className="routeStructures">{step.structures.map((src,i)=><figure key={i}><img src={src} alt={"Input "+(i+1)}/><figcaption>{step.inputSmiles[i]}</figcaption></figure>)}
       <span aria-hidden="true">→</span><figure><img src={step.image} alt="Step product"/><figcaption>{step.product}</figcaption></figure></div>
     {step.hasBenzene && <Resonance/>}
-    {step.animation && <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"Hide bond changes":"Animate step in 3D"}</button>}
-    {expanded && <BondAnimation model={step.animation}/>}
     {step.mechanism && !full && <button disabled={loading} onClick={mechanism}>{loading?"Preparing 3D…":"Show 3D "+step.mechanism+" mechanism"}</button>}
+    {step.animation && <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"Hide atom animation":step.mechanism?"Compare reactant and product atoms":"Animate step in 3D"}</button>}
+    {expanded && <BondAnimation model={step.animation}/>}
     {error && <p role="alert">{error}</p>}
     {full && <div className="routeMechanism"><button onClick={()=>setFull(null)}>Close 3D mechanism</button><MechanismViewer result={full}/></div>}
   </li>;
 }
 
 export default function RoutePlanner({MechanismViewer}){
-  const [form,setForm]=useState({reactant:"",target:"ethanoic acid",partner:"",depth:4});
+  const [form,setForm]=useState({reactant:"",target:"ethanoic acid",partner:"",depth:6});
   const [result,setResult]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const active=useRef(null);
   useEffect(()=>()=>active.current?.abort(),[]);
@@ -125,6 +144,7 @@ export default function RoutePlanner({MechanismViewer}){
     {error && <p role="alert">{error}</p>}
     {!result && !error && <p>{busy?"Checking reachable intermediates…":"Enter a starting material and target. Select reagents to restrict this conversion."}</p>}
     {result?.message && <p role="status">{result.message}</p>}
+    {result?.steps.length===0 && result.visited>0 && <Precedent reactant={form.reactant} target={form.target}/>}
     {!!result?.steps.length && <><p>{result.steps.length}-step route.</p>
       <ol className="routeSteps">{result.steps.map((step,i)=><RouteStep key={i} step={step} number={i+1} MechanismViewer={MechanismViewer}/>)}</ol></>}
     <small>The search matches functional groups and exact target graphs, including specified stereochemistry. Site selectivity, reagent compatibility, yields and experimental feasibility require review. A partner can supply the second reactant for esterification or Suzuki coupling.</small>
