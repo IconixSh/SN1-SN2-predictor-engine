@@ -1,4 +1,8 @@
 [
+  ["Sodium iodide","[Na+].[I-]",["NaI"],["nucleophile"],["iodide"]],
+  ["Sodium ethoxide","[Na+].CC[O-]",["NaOEt"],["nucleophile","base"],["ethoxide"]],
+  ["Hydrogen bromide","Br",["HBr","hydrobromic acid"],["hydrohalogenation reagent"],["hbr","radical-hbr"]],
+  ["Hydrogen chloride","Cl",["HCl","hydrochloric acid"],["hydrohalogenation reagent"],["hcl"]],
   ["Borane","B",["BH3","borane in THF","hydroboration–oxidation"],["hydroborating agent"],["hydroboration-oxidation"]],
   ["Sodium hydroxide","[Na+].[OH-]",["NaOH","caustic soda"],["base","nucleophile"],["hydroxide","hydrolysis"]],
   ["Potassium hydroxide","[K+].[OH-]",["KOH"],["base"],["ethanolic-base"]],
@@ -13,5 +17,5 @@
   ["Ethanol","CCO",["ethyl alcohol"],["solvent"],[]],
   ["Benzene","c1ccccc1",[],["aromatic hydrocarbon"],[]],
   ["Acetone","CC(=O)C",["propanone"],["solvent"],[]],
-  ["Water","O",["H2O"],["solvent"],[]]
+  ["Water","O",["H2O"],["solvent"],["acid-hydration"]]
 ]

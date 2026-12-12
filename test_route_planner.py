@@ -10,6 +10,17 @@ def search(start, target, reagents=None, partner="", depth=4):
 
 
 class RoutePlannerTests(unittest.TestCase):
+    def test_default_donors_and_alkene_regiochemistry(self):
+        self.assertEqual(plan({"reactant":"CCCCCl","target":"CCCCI"})["steps"][0]["reagent"],"Sodium iodide in acetone")
+        self.assertEqual(len(search("CCBr","CCOCC",["ethoxide"])["steps"]),1)
+        for condition,product,wrong in [("acid-hydration","CC(O)C","CCCO"),
+                                        ("hbr","CC(Br)C","CCCBr"),
+                                        ("radical-hbr","CCCBr","CC(Br)C"),
+                                        ("hcl","CC(Cl)C","CCCCl")]:
+            self.assertEqual(len(search("CC=C",product,[condition])["steps"]),1)
+            self.assertFalse(search("CC=C",wrong,[condition])["steps"])
+        self.assertFalse(search("CCCCCl","CCCCI",["hydroxide"])["steps"])
+
     def test_named_multistep_route_has_ordered_animated_intermediates(self):
         steps=search("bromoethane","ethanoic acid")["steps"]
         self.assertEqual([s["product"] for s in steps],["CCO","CC=O","CC(=O)O"])

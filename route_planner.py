@@ -97,7 +97,7 @@ def schematic(inputs, product):
 def possible(mol, partner, enabled, extra=None):
     for group,rule,rxn in (extra or [])+RULES:
         if group["id"] not in enabled: continue
-        if group["id"]=="hydroboration-oxidation":
+        if group.get("monoalkene") or group["id"]=="hydroboration-oxidation":
             if any(a.GetAtomicNum()!=6 or a.GetFormalCharge() or a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
                 continue
             if [b.GetBondType() for b in mol.GetBonds() if b.GetBondType()!=Chem.BondType.SINGLE]!=[Chem.BondType.DOUBLE]:

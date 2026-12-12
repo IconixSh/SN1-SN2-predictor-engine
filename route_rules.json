@@ -1,4 +1,10 @@
 [
+  {"id":"iodide","reagent":"Sodium iodide in acetone","rules":[{"title":"Exchange a primary chloride or bromide for iodide","smarts":"[C;X4;H2,H3:1][Cl,Br]>>[C:1]I"}]},
+  {"id":"ethoxide","reagent":"Sodium ethoxide in ethanol","rules":[{"title":"Form an ether by substitution at a primary or methyl halide","smarts":"[C;X4;H2,H3;!$([CH2][C;X4;H0]):1][Cl,Br,I]>>[C:1]OCC"}]},
+  {"id":"acid-hydration","reagent":"Water and dilute sulfuric acid","monoalkene":true,"rules":[{"title":"Markovnikov hydration","smarts":"[CH2;X3:1]=[C;X3;H0,H1;!$([CH][C;X4;H0,H1]):2]>>[C:1]-[C:2]O"}]},
+  {"id":"hbr","reagent":"Hydrogen bromide (peroxide-free)","monoalkene":true,"rules":[{"title":"Markovnikov addition of HBr","smarts":"[CH2;X3:1]=[C;X3;H0,H1;!$([CH][C;X4;H0,H1]):2]>>[C:1]-[C:2]Br"}]},
+  {"id":"hcl","reagent":"Hydrogen chloride","monoalkene":true,"rules":[{"title":"Markovnikov addition of HCl","smarts":"[CH2;X3:1]=[C;X3;H0,H1;!$([CH][C;X4;H0,H1]):2]>>[C:1]-[C:2]Cl"}]},
+  {"id":"radical-hbr","reagent":"Hydrogen bromide with a peroxide initiator","monoalkene":true,"rules":[{"title":"Anti-Markovnikov addition of HBr","smarts":"[CH2;X3:1]=[C;X3;H0,H1:2]>>[C:2]-[C:1]Br"}]},
   {"id":"cyclohexanol-dehydration","reagent":"Sulfuric acid and heat","rules":[
     {"title":"Dehydrate cyclohexanol to cyclohexene","substrate":"OC1CCCCC1","smarts":"[OH][C;R:1][C;R:2]>>[C:1]=[C:2]","publication":"https://doi.org/10.15227/orgsyn.005.0033"}]},
   {"id":"hydroxide","reagent":"Aqueous sodium hydroxide","rules":[
