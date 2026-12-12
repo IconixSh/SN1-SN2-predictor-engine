@@ -176,6 +176,8 @@ def possible(mol, partner, enabled, extra=None):
     heteroatoms=[a.GetAtomicNum() for a in mol.GetAtoms() if a.GetAtomicNum()!=6]
     for group,rule,rxn in (extra or [])+RULES:
         if group["id"] not in enabled: continue
+        if group.get("saturatedAlkanol") and (heteroatoms!=[8] or any(b.GetBondType()!=Chem.BondType.SINGLE for b in mol.GetBonds())): continue
+        if rule.get("maxHeavyAtoms") and mol.GetNumHeavyAtoms()>rule["maxHeavyAtoms"]: continue
         if group.get("singleHandle") and len(heteroatoms)!=1: continue
         if rule.get("elements") and sorted(heteroatoms)!=sorted(rule["elements"]): continue
         if group.get("organomagnesium") and sorted(heteroatoms) not in ([12,17],[12,35]): continue
@@ -217,7 +219,7 @@ def plan(data):
         record=None
     # A directly reported conversion competes with one modeled operation.
     search_data=dict(data,depth=1) if record and type(data.get("depth",6)) is int and 1<=data.get("depth",6)<=6 else data
-    result=search_route(search_data,goal,start)
+    result=search_route(search_data,goal,start,allow_dmp_fallback=record is None)
     if start==goal or result["steps"] or data.get("reagents") is not None or data.get("libraryReagents") or data.get("libraryReagent"):
         return result
     if not record: return result
@@ -244,7 +246,7 @@ def plan(data):
     return dict(steps=[step],visited=result["visited"])
 
 
-def search_route(data,goal,start=None):
+def search_route(data,goal,start=None,allow_dmp_fallback=True):
     if start is None: start=Chem.MolToSmiles(resolve(data.get("reactant")))
     partner=resolve(data["partner"]) if data.get("partner") else None
     enabled=data.get("reagents",[g["id"] for g in CATALOG]); depth=data.get("depth",6)
@@ -266,6 +268,14 @@ def search_route(data,goal,start=None):
         enabled=[*enabled,key]
     if type(depth) is not int or not 1<=depth<=6: raise ValueError("Choose a maximum of one to six steps.")
     if start==goal: return dict(steps=[],message="The starting material already matches the target.",visited=1)
+    if "dmp" in enabled and len(set(enabled))>1:
+        preferred=set(enabled)-{"dmp"}
+        result=breadth_first_route(start,goal,data,partner,preferred,extra,depth)
+        if result["steps"] or not allow_dmp_fallback: return result
+    return breadth_first_route(start,goal,data,partner,set(enabled),extra,depth)
+
+
+def breadth_first_route(start,goal,data,partner,enabled,extra,depth):
     queue=deque([(start,0)]);parent={start:None}
     while queue:
         smi,d=queue.popleft()
@@ -277,7 +287,7 @@ def search_route(data,goal,start=None):
                 steps=[]
                 while key!=start:
                     previous,group,rule,inputs,product=parent[key]
-                    steps.append(dict(title=rule["title"],reagent=group["reagent"],reactant=previous,product=key,
+                    steps.append(dict(title=rule["title"],reagent=rule.get("reagent",group["reagent"]),reactant=previous,product=key,
                                       publication=rule.get("publication"),
                                       rationale=rule.get("why",group.get("why")),reference=group.get("reference"),
                                       name=data["target"] if key==goal else DISPLAY.get(key,key),

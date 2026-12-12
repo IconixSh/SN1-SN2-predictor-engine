@@ -10,6 +10,17 @@ def search(start, target, reagents=None, partner="", depth=4):
 
 
 class RoutePlannerTests(unittest.TestCase):
+    def test_alcohol_oxidant_preferences(self):
+        for start,target,reagent in [("ethanol","ethanal","distil"),("propan-2-ol","propanone","dichromate"),
+                                     ("OCc1ccccc1","O=Cc1ccccc1","manganese"),("C=CCO","C=CC=O","manganese")]:
+            with self.subTest(start=start):
+                step,=plan(dict(reactant=start,target=target))["steps"]
+                self.assertIn(reagent,step["reagent"].lower())
+        for allowed in (["dmp"],["dichromate-alcohol","dmp"]):
+            step,=search("CCCCCO","CCCCC=O",allowed,depth=1)["steps"]
+            self.assertIn("Dess",step["reagent"])
+        self.assertFalse(search("CCCCCO","CCCCC=O",["dichromate-alcohol"],depth=1)["steps"])
+
     def test_oxidative_ozonolysis_is_one_operation_with_two_reagent_stages(self):
         for target in ("adipic acid","hexane-1,6-dioic acid"):
             row,=plan(dict(reactant="cyclohexene",target=target,depth=1))["steps"]
