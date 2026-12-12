@@ -1,4 +1,6 @@
 [
+  ["Ozone","[O-][O+]=O",["O3","ozonolysis","oxidative cleavage"],["oxidant"],["oxidative-ozonolysis"]],
+  ["Hydrogen peroxide","OO",["H2O2","oxidative workup"],["oxidant"],["oxidative-ozonolysis"]],
   ["Silver nitrite","[Ag+].[O-]N=O",[],["reaction reagent"],["nitrite-substitution"]],
   ["Bromine","BrBr",["Bromine for alkene addition","Bromine water","Bromine for ethene","Bromine for substituted toluene","Bromine for radical substitution","Bromine for directed aromatic substitution"],["reaction reagent"],["benzene-bromination","alkene-dibromination","aniline-bromination","ethylene-dibromide","brominate-para-nitrotoluene","alkane-bromination","aryl-bromination-directed"]],
   ["Sodium nitrite","[Na+].[O-]N=O",["Sodium nitrite for toluidines","Sodium nitrite for nitrodediazoniation","Sodium nitrite for substituted anilines"],["reaction reagent"],["diazotization","toluidine-diazotization","tolyl-nitrodediazoniation","substituted-diazonium"]],

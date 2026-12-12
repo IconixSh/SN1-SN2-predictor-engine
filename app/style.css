@@ -96,3 +96,4 @@ button.primary,button[aria-pressed=true]:not(.workModes button){background:var(-
 .recordProducts img { width: min(150px, 100%); height: 90px; object-fit: contain; }
 .libraryCredit { margin-top: 8px; }
 .workspaceLibrary { max-width: 640px; margin-bottom: 16px; }
+.routeReagentArrow{flex:0 1 9rem;min-width:5rem;text-align:center;font-size:.85rem;line-height:1.25}.routeReagentArrow b{display:block;font-size:2rem;line-height:1}.routeAtomScene{height:320px}.routeAnimTools,.routeStageTabs{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}.routeStageTabs{justify-content:flex-start}.routeStageTabs [aria-pressed=true]{outline:2px solid #168568}.routeAnimation:fullscreen{background:#f2f7f5;padding:1rem;overflow:auto}.routeAnimation:fullscreen .routeAtomScene{height:55vh}

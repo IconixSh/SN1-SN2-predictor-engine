@@ -1,5 +1,6 @@
 """Bounded forward search of isomeric molecular graphs using named reagents."""
 from collections import deque
+from functools import lru_cache
 import json
 from pathlib import Path
 import sys
@@ -15,6 +16,10 @@ from patent_reactions import exact as patent_example
 CATALOG = json.loads(Path(__file__).with_name("route_rules.json").read_text(encoding="utf-8"))
 RULES = [(group, rule, AllChem.ReactionFromSmarts(rule["smarts"]))
          for group in CATALOG for rule in group["rules"]]
+REAGENT_STRUCTURES={}
+for name,smiles,_,_,groups in json.loads(Path(__file__).with_name("library_entries.json").read_text(encoding="utf8")):
+    for group_id in groups:
+        REAGENT_STRUCTURES.setdefault(group_id,(name,smiles))
 NAMES = {name: smi for smi, name in COMMON_NAMES.items()}
 NAMES.update({"ethanoic acid":"CC(=O)O", "ethanal":"CC=O", "propanone":"CC(=O)C",
               "propan-2-one":"CC(=O)C", "propan-1-ol":"CCCO", "propan-2-ol":"CC(O)C",
@@ -28,7 +33,8 @@ NAMES.update({"2-bromo-2,4-dimethylpentane":"CC(C)(Br)CC(C)C",
               "2,4-dimethylpentan-3-ol":"CC(C)C(O)C(C)C"})
 DISPLAY = {Chem.CanonSmiles(smi):name for name,smi in NAMES.items()}
 MAX_VISITED = 500
-NAMES.update({"cyclohexanol":"OC1CCCCC1","cyclohexene":"C1=CCCCC1"})
+NAMES.update({"cyclohexanol":"OC1CCCCC1","cyclohexene":"C1=CCCCC1","adipic acid":"O=C(O)CCCCC(=O)O",
+              "hexanedioic acid":"O=C(O)CCCCC(=O)O","hexane-1,6-dioic acid":"O=C(O)CCCCC(=O)O"})
 
 
 def resolve(value):
@@ -58,7 +64,7 @@ def layout(mol):
     return copy.GetConformer().GetPositions()[:mol.GetNumAtoms()].copy(),True
 
 
-def schematic(inputs, product):
+def schematic(inputs, product, product_order=None):
     """Align the endpoint drawings by RDKit reaction atom correspondence."""
     start=[]; end=[]; symbols=[]; before=[]; after=[]; sources={}
     spatial=True
@@ -104,8 +110,66 @@ def schematic(inputs, product):
         end[ids[i]]=xy[i]
     for b in product.GetBonds():
         after.append([ids[b.GetBeginAtomIdx()],ids[b.GetEndAtomIdx()],b.GetBondTypeAsDouble()])
+    if product_order is not None:
+        product_order.extend(ids[i] for i in range(product.GetNumAtoms()))
     def points(values): return [None if p is None else p.round(3).tolist() for p in values]
-    return dict(spatial=bool(spatial),symbols=symbols,start=points(start),end=points(end),before=before,after=after)
+    return dict(spatial=bool(spatial),symbols=symbols,start=points(start),end=points(end),before=before,after=after,
+                reagentAtoms=[idx for (slot,_),idx in sources.items() if slot>0])
+
+
+def ozone_stages(substrate,goal):
+    ozone=Chem.MolFromSmiles("[O-][O+]=O")
+    addition=AllChem.ReactionFromSmarts("[CH;R:1]=@[CH;R:2].[O-:3][O+:4]=[O:5]>>[CH:1]1[CH:2][O;+0:3][O;+0:4][O:5]1")
+    inputs=(substrate,ozone)
+    intermediate=addition.RunReactants(inputs)[0][0]
+    Chem.SanitizeMol(intermediate)
+    peroxide=Chem.MolFromSmiles("OO")
+    workup=AllChem.ReactionFromSmarts("[CH:1]1[CH:2][O:3]O[O:5]1.[OH:6][OH:7]>>([C;H0:1](=[O:5])[OH:6].[C;H0:2](=[O:3])[OH:7])")
+    final_inputs=(intermediate,peroxide)
+    product=workup.RunReactants(final_inputs)[0][0]
+    Chem.SanitizeMol(product)
+    if Chem.MolToSmiles(product)!=goal:
+        raise ValueError("Ozonolysis animation and predicted product disagree.")
+    order=[]
+    first=schematic(inputs,intermediate,order)
+    second=schematic(final_inputs,product)
+    # Both scenes contain the same intermediate. Keep its orientation on the timeline.
+    old=np.array(second["start"][:len(order)])
+    new=np.array([first["end"][i] for i in order])
+    u,_,vt=np.linalg.svd((old-old.mean(0)).T@(new-new.mean(0)))
+    if np.linalg.det(u@vt)<0: u[:,-1]*=-1
+    for phase in ("start","end"):
+        second[phase]=[None if p is None else ((p-old.mean(0))@(u@vt)+new.mean(0)).round(3).tolist() for p in second[phase]]
+    return [
+        dict(label="Ozone addition",reagent="Ozone (O₃)",model=first,
+             action="The terminal oxygen atoms of ozone bond to the two alkene carbons, forming the transient primary ozonide."),
+        dict(label="Ring cleavage and oxidative workup",reagent="Hydrogen peroxide (H₂O₂)",
+             model=second,
+             action="The ozonide rearranges and fragments. Aqueous peroxide oxidizes the aldehyde-level ends to acids. This stage summarizes the net changes; the oxygen mapping is illustrative.")
+    ]
+
+
+@lru_cache(maxsize=100)
+def reagent_geometry(smiles):
+    mol=Chem.AddHs(Chem.MolFromSmiles(smiles))
+    xyz,embedded=layout(mol)
+    return ([atom.GetSymbol() for atom in mol.GetAtoms()],xyz,embedded,
+            [[b.GetBeginAtomIdx(),b.GetEndAtomIdx(),b.GetBondTypeAsDouble()] for b in mol.GetBonds()])
+
+
+def show_reagent(model,group_id):
+    """Display an untracked library participant alongside a net transformation."""
+    if model["reagentAtoms"] or group_id not in REAGENT_STRUCTURES:
+        return
+    name,smiles=REAGENT_STRUCTURES[group_id]
+    symbols,xyz,embedded,bonds=reagent_geometry(smiles)
+    xyz=xyz.copy()
+    xyz[:,0]+=min(p[0] for p in model["start"]+model["end"] if p)-3-xyz[:,0].max()
+    offset=len(model["symbols"])
+    model["symbols"].extend(symbols)
+    for phase in ("start","end"): model[phase].extend(xyz.round(3).tolist())
+    for phase in ("before","after"): model[phase].extend([[a+offset,b+offset,n] for a,b,n in bonds])
+    model.update(reagentAtoms=list(range(offset,offset+len(symbols))),contextReagent=name,spatial=model["spatial"] and embedded)
 
 
 def possible(mol, partner, enabled, extra=None):
@@ -147,13 +211,16 @@ def plan(data):
     target=resolve(data.get("target"))
     goal=Chem.MolToSmiles(target)
     start=Chem.MolToSmiles(resolve(data.get("reactant")))
-    result=search_route(data,goal,start)
+    unrestricted=data.get("reagents") is None and not (data.get("libraryReagents") or data.get("libraryReagent"))
+    record=patent_example(start,goal) if unrestricted and start!=goal else None
+    if record and data.get("partner") and Chem.MolToSmiles(resolve(data["partner"])) not in record["inputs"]:
+        record=None
+    # A directly reported conversion competes with one modeled operation.
+    search_data=dict(data,depth=1) if record and type(data.get("depth",6)) is int and 1<=data.get("depth",6)<=6 else data
+    result=search_route(search_data,goal,start)
     if start==goal or result["steps"] or data.get("reagents") is not None or data.get("libraryReagents") or data.get("libraryReagent"):
         return result
-    record=patent_example(start,goal)
     if not record: return result
-    if data.get("partner") and Chem.MolToSmiles(resolve(data["partner"])) not in record["inputs"]:
-        return result
     inputs=[Chem.MolFromSmiles(s) for s in record["inputs"]]
     step=dict(title="Conversion extracted from a patent",evidence="Patent record",reactant=start,product=goal,
               name=data["target"],inputSmiles=record["inputs"],structures=[drawing(m) for m in inputs],
@@ -219,6 +286,10 @@ def search_route(data,goal,start=None):
                                       hasBenzene=any(has_benzene_ring(m) for m in (*inputs, product)),
                                       animation=schematic(inputs,product),mechanism=rule.get("mechanism"),
                                       donor=rule.get("donor"),solvent=rule.get("solvent")))
+                    if group["id"]=="oxidative-ozonolysis":
+                        steps[-1]["stages"]=ozone_stages(inputs[0],key)
+                    else:
+                        show_reagent(steps[-1]["animation"],group["id"])
                     key=previous
                 return dict(steps=steps[::-1],visited=len(parent))
             if len(parent)>=MAX_VISITED:

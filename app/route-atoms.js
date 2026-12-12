@@ -3,12 +3,15 @@ import {useEffect,useRef,useState} from "react";
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 
-const colors={C:0x536774,H:0xf5f4e8,O:0xda5546,N:0x4881d3,Br:0xa44c32,Cl:0x60a153,I:0x9869b8,Mg:0x74ad7b};
+const colors={C:0x405164,H:0xcad4dc,O:0xcf4441,N:0x467fc7,Br:0x985037,Cl:0x50944b,I:0x8265ad,F:0x50944b,Mg:0x74ad7b};
 
 export default function RouteAtoms({model,fraction}){
   const host=useRef(null),update=useRef(null);
+  const savedView=useRef(null);
   const [failed,fail]=useState(false);
+  const [picked,pick]=useState(null);
   useEffect(()=>{
+    pick(null);
     const container=host.current;
     let renderer;
     try{renderer=new THREE.WebGLRenderer({antialias:true});}
@@ -21,7 +24,8 @@ export default function RouteAtoms({model,fraction}){
     for(const point of [...model.start,...model.end]) if(point)bounds.expandByPoint(new THREE.Vector3(...point));
     const sphere=bounds.getBoundingSphere(new THREE.Sphere());
     controls.target.copy(sphere.center);
-    camera.position.copy(sphere.center).add(new THREE.Vector3(.4,.2,1).normalize().multiplyScalar(3.8*Math.max(2,sphere.radius)));
+    const radius=Math.max(2,sphere.radius);
+    camera.position.copy(sphere.center).addScaledVector(savedView.current??new THREE.Vector3(.4,.2,1).normalize().multiplyScalar(3.8),radius);
     controls.update();
     scene.add(new THREE.HemisphereLight(0xffffff,0x84938e,2));
     const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(3,7,5);scene.add(light);
@@ -30,6 +34,25 @@ export default function RouteAtoms({model,fraction}){
       const obj=new THREE.Mesh(shape,new THREE.MeshStandardMaterial({color}));scene.add(obj);return obj;
     }
     const atoms=model.symbols.map(s=>mesh(ball,colors[s]??0xbb9879));
+    const reagentIds=new Set(model.reagentAtoms??[]);
+    const ray=new THREE.Raycaster();
+    let down=null;
+    function pointerDown(e){down=[e.clientX,e.clientY];}
+    function pointerUp(e){
+      if(!down || Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;
+      const rect=renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera({x:2*(e.clientX-rect.left)/rect.width-1,y:1-2*(e.clientY-rect.top)/rect.height},camera);
+      const hit=ray.intersectObjects(atoms)[0];
+      if(!hit){pick(null);return;}
+      const i=atoms.indexOf(hit.object);
+      pick({i,label:reagentIds.has(i)?"Reagent or partner atom":model.start[i]?"Input atom":"Atom introduced during the step"});
+    }
+    renderer.domElement.addEventListener("pointerdown",pointerDown);
+    renderer.domElement.addEventListener("pointerup",pointerUp);
+    const outlines=new THREE.MeshBasicMaterial({color:0x00a58e,side:THREE.BackSide});
+    const halos=(model.reagentAtoms??[]).map(i=>{
+      const halo=new THREE.Mesh(ball,outlines);scene.add(halo);return [i,halo];
+    });
     const bonds=new Map();
     for(const [phase,list] of [["before",model.before],["after",model.after]])for(const [a,b,order] of list){
       const key=[Math.min(a,b),Math.max(a,b)].join("-");
@@ -39,6 +62,15 @@ export default function RouteAtoms({model,fraction}){
     for(const bond of bonds.values()){
       for(let i=0;i<Math.ceil(Math.max(bond.before,bond.after));i++)bond.sticks.push(mesh(stick,0x81918d));
     }
+    const activeSites=new Set();
+    for(const bond of bonds.values()){
+      if(bond.before!==bond.after){
+        for(const index of [bond.a,bond.b])if(model.symbols[index]!=="H")activeSites.add(index);
+      }
+    }
+    const guide=model.contextReagent && activeSites.size?
+      new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({color:0x168568,dashSize:.14,gapSize:.12})):null;
+    if(guide)scene.add(guide);
     const axis=new THREE.Vector3(0,1,0),direction=new THREE.Vector3(),offset=new THREE.Vector3();
     const draw=()=>renderer.render(scene,camera);
     update.current=f=>{
@@ -48,6 +80,19 @@ export default function RouteAtoms({model,fraction}){
         if(a&&b)atom.position.lerp(new THREE.Vector3(...b),f);
         atom.scale.setScalar((model.symbols[i]==="H"?.19:.34)*(a?(b?1:1-f):f));
       });
+      for(const [i,halo] of halos){
+        halo.position.copy(atoms[i].position);halo.scale.copy(atoms[i].scale).multiplyScalar(1.18);
+      }
+      if(guide){
+        const center=indices=>{
+          const point=new THREE.Vector3();
+          for(const i of indices)point.add(atoms[i].position);
+          return point.divideScalar(indices.size);
+        };
+        guide.geometry.setFromPoints([center(reagentIds),center(activeSites)]);
+        guide.computeLineDistances();
+        guide.visible=f>0 && f<1;
+      }
       for(const {a,b,before,after,sticks} of bonds.values()){
         const p=atoms[a].position,q=atoms[b].position;
         direction.subVectors(q,p);const length=direction.length();direction.normalize();
@@ -63,16 +108,20 @@ export default function RouteAtoms({model,fraction}){
       draw();
     };
     function resize(){
-      const w=Math.max(1,container.clientWidth),h=320;
+      const w=Math.max(1,container.clientWidth),h=container.clientHeight||320;
       renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();draw();
     }
     const observer=new ResizeObserver(resize);observer.observe(container);resize();
     controls.addEventListener("change",draw);
     return ()=>{
-      update.current=null;observer.disconnect();controls.dispose();ball.dispose();stick.dispose();
+      savedView.current=camera.position.clone().sub(controls.target).divideScalar(radius);
+      renderer.domElement.removeEventListener("pointerdown",pointerDown);
+      renderer.domElement.removeEventListener("pointerup",pointerUp);
+      update.current=null;observer.disconnect();controls.dispose();ball.dispose();stick.dispose();guide?.geometry.dispose();
       scene.traverse(o=>o.material?.dispose());renderer.dispose();renderer.domElement.remove();
     };
   },[model]);
   useEffect(()=>update.current?.(fraction),[model,fraction]);
-  return <div ref={host} aria-label="Three-dimensional atom model">{failed&&<p>3D graphics are unavailable. Choose the projection below to inspect this step.</p>}</div>;
+  return <><div className="routeAtomScene" ref={host} aria-label="Three-dimensional atom model">{failed&&<p>3D graphics are unavailable. Choose the projection to inspect this step.</p>}</div>
+    {picked && <output>{model.symbols[picked.i]} · Atom {picked.i+1} · {picked.label}</output>}</>;
 }

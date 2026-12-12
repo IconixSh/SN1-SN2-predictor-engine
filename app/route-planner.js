@@ -12,16 +12,27 @@ async function post(path,body,signal){
   return result;
 }
 
-function BondAnimation({model}){
+function BondAnimation({step}){
   const [projection,setProjection]=useState(false);
   const [t,seek]=useState(0),[playing,play]=useState(false);
+  const panel=useRef(null);
+  const [enlarged,enlarge]=useState(false);
+  useEffect(()=>{
+    const sync=()=>enlarge(document.fullscreenElement===panel.current);
+    document.addEventListener("fullscreenchange",sync);
+    return ()=>document.removeEventListener("fullscreenchange",sync);
+  },[]);
   useEffect(()=>{
     if(!playing)return;
     if(t>=100){play(false);return;}
     const timer=setTimeout(()=>seek(t+1),35);
     return ()=>clearTimeout(timer);
   },[t,playing]);
-  const f=t/100,{start,end,symbols,before,after}=model;
+  const count=step.stages?.length??1;
+  const stageNumber=Math.min(count-1,Math.floor(t*count/100));
+  const stage=step.stages?.[stageNumber];
+  const model=stage?.model??step.animation;
+  const f=t*count/100-stageNumber,{start,end,symbols,before,after}=model;
   const positions=start.map((a,i)=>{
     const b=end[i];return !a?b:!b?a:a.map((v,k)=>v*(1-f)+b[k]*f);
   });
@@ -39,7 +50,12 @@ function BondAnimation({model}){
       const edge=edges.get(id)??{a,b,before:0,after:0};edge[key]=n;edges.set(id,edge);
     }
   }
-  return <div className="routeAnimation">
+  return <div className="routeAnimation" ref={panel}>
+    <div className="routeAnimTools"><strong>{stage?.reagent??step.reagent}</strong>
+    {typeof document!=="undefined" && document.fullscreenEnabled && <button onClick={()=>enlarged?document.exitFullscreen():panel.current?.requestFullscreen() }>{enlarged?"Exit full screen":"Full screen"}</button>}</div>
+    {stage && <div className="routeStageTabs">{step.stages.map((s,i)=><button key={s.label} aria-pressed={stageNumber===i} onClick={()=>{play(false);seek(i*100/count);}}>{i+1}. {s.label}</button>)}</div>}
+    <p>{stage?.action??step.rationale}</p>
+    {!!model.reagentAtoms?.length && <small>{model.contextReagent?`Teal halos identify ${model.contextReagent}. The dashed pointer marks where it acts. Its individual atom transfers are unresolved in this model.`:"Teal halos track atoms from the incoming reagent or reaction partner."}</small>}
     <button onClick={()=>setProjection(!projection)}>{projection?"Show 3D atoms":"Show projected bonds"}</button>
     {!projection && <RouteAtoms model={model} fraction={f}/>}
     {projection && <svg role="img" aria-label="Projected atom and bond changes" viewBox="0 0 500 250">
@@ -79,7 +95,7 @@ function Precedent({reactant,target}){
 }
 
 function RouteStep({step,number,MechanismViewer}){
-  const [expanded,expand]=useState(false),[full,setFull]=useState(null),[error,setError]=useState(""),[loading,setLoading]=useState(false);
+  const [expanded,expand]=useState(number===1),[full,setFull]=useState(null),[error,setError]=useState(""),[loading,setLoading]=useState(false);
   const active=useRef(null);
   useEffect(()=>()=>active.current?.abort(),[]);
   async function mechanism(){
@@ -100,11 +116,11 @@ function RouteStep({step,number,MechanismViewer}){
     {step.rationale && <p>{step.rationale} {step.reference && <a href={step.reference}>Reaction background</a>}</p>}
     <Precedent reactant={step.reactant} target={step.product}/>
     <div className="routeStructures">{step.structures.map((src,i)=><figure key={i}><img src={src} alt={"Input "+(i+1)}/><figcaption>{step.inputSmiles[i]}</figcaption></figure>)}
-      <span aria-hidden="true">→</span><figure><img src={step.image} alt="Step product"/><figcaption>{step.product}</figcaption></figure></div>
+      <div className="routeReagentArrow"><span>{step.reagent}</span><b aria-label="yields">⟶</b></div><figure><img src={step.image} alt="Step product"/><figcaption>{step.product}</figcaption></figure></div>
     {step.hasBenzene && <Resonance/>}
     {step.mechanism && !full && <button disabled={loading} onClick={mechanism}>{loading?"Preparing 3D…":"Show 3D "+step.mechanism+" mechanism"}</button>}
     {step.animation && <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"Hide atom animation":step.mechanism?"Compare reactant and product atoms":"Animate step in 3D"}</button>}
-    {expanded && <BondAnimation model={step.animation}/>}
+    {expanded && <BondAnimation step={step}/>}
     {error && <p role="alert">{error}</p>}
     {full && <div className="routeMechanism"><button onClick={()=>setFull(null)}>Close 3D mechanism</button><MechanismViewer result={full}/></div>}
   </li>;

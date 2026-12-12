@@ -10,6 +10,18 @@ def search(start, target, reagents=None, partner="", depth=4):
 
 
 class RoutePlannerTests(unittest.TestCase):
+    def test_oxidative_ozonolysis_is_one_operation_with_two_reagent_stages(self):
+        for target in ("adipic acid","hexane-1,6-dioic acid"):
+            row,=plan(dict(reactant="cyclohexene",target=target,depth=1))["steps"]
+            self.assertEqual(row["product"],"O=C(O)CCCCC(=O)O")
+            first,second=row["stages"]
+            for stage,n in ((first,3),(second,2)):
+                m=stage["model"]
+                self.assertEqual(sum(m["symbols"][i]=="O" for i in m["reagentAtoms"]),n)
+                self.assertTrue(any(m["end"][i] for i in m["reagentAtoms"]))
+        self.assertFalse(search("CC1=CCCCC1","O=C(O)CCCCC(=O)O",["oxidative-ozonolysis"])["steps"])
+        self.assertFalse(search("cyclohexene","adipic acid",["hydrogen"],depth=1)["steps"])
+
     def test_mapped_atoms_include_partner_and_attached_hydrogens(self):
         row,=search("CC=O","CC(O)C",["carbonyl-addition"])["steps"]
         model=row["animation"]
@@ -26,6 +38,12 @@ class RoutePlannerTests(unittest.TestCase):
             self.assertTrue(step["animation"]["spatial"])
             self.assertFalse(plan(dict(query,reagents=["hydroxide"]))["steps"])
             self.assertEqual(lookup.call_count,1)
+
+    def test_direct_record_precedes_longer_predicted_route(self):
+        record=dict(inputs=["CCBr"],agents=[],url="https://example.org/record")
+        with patch("route_planner.patent_example",return_value=record):
+            only,=plan(dict(reactant="CCBr",target="CC(=O)O"))["steps"]
+            self.assertEqual(only["evidence"],"Patent record")
 
     def test_chain_extension_and_ring_positions(self):
         for a,b in [("CCO","CCC#N"),("CCCl","CCC(=O)O"),("CCBr","CCCO"),("c1ccccc1","Nc1ccccc1")]:
