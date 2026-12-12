@@ -10,6 +10,15 @@ def search(start, target, reagents=None, partner="", depth=4):
 
 
 class RoutePlannerTests(unittest.TestCase):
+    def test_chain_extension_and_ring_positions(self):
+        for a,b in [("CCO","CCC#N"),("CCCl","CCC(=O)O"),("CCBr","CCCO"),("c1ccccc1","Nc1ccccc1")]:
+            self.assertTrue(search(a,b)["steps"])
+        for reactant,substituent,positions in [("Brc1ccccc1","Br",{2,4}),("O=C(O)c1ccccc1","O=C(O)",{3})]:
+            for position,ring in [(2,"c1ccccc1"),(3,"c1cccc(X)c1"),(4,"c1ccc(X)cc1")]:
+                target=substituent+(ring+"X" if position==2 else ring).replace("X","[N+](=O)[O-]")
+                self.assertEqual(bool(search(reactant,target,["arene-nitration"])["steps"]),position in positions)
+        self.assertFalse(search("OCCBr","OCCCO",["grignard-formation","formaldehyde-addition"])["steps"])
+
     def test_default_donors_and_alkene_regiochemistry(self):
         self.assertEqual(plan({"reactant":"CCCCCl","target":"CCCCI"})["steps"][0]["reagent"],"Sodium iodide in acetone")
         self.assertEqual(len(search("CCBr","CCOCC",["ethoxide"])["steps"]),1)

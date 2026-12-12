@@ -1,4 +1,12 @@
 [
+  ["Phosphorus tribromide","BrP(Br)Br",[],["reaction reagent"],["alcohol-bromination"]],
+  ["Sodium cyanide","[Na+].[C-]#N",[],["reaction reagent"],["nitrile-extension"]],
+  ["Hydronium","[OH3+]",[],["reaction reagent"],["nitrile-hydrolysis"]],
+  ["Magnesium","[Mg]",[],["reaction reagent"],["grignard-formation"]],
+  ["Formaldehyde","C=O",[],["reaction reagent"],["formaldehyde-addition"]],
+  ["Nitric acid","O[N+](=O)[O-]",[],["reaction reagent"],["arene-nitration"]],
+  ["Bromine","BrBr",[],["reaction reagent"],["benzene-bromination"]],
+  ["Iron","[Fe]",[],["reaction reagent"],["nitro-reduction"]],
   ["Sodium iodide","[Na+].[I-]",["NaI"],["nucleophile"],["iodide"]],
   ["Sodium ethoxide","[Na+].CC[O-]",["NaOEt"],["nucleophile","base"],["ethoxide"]],
   ["Hydrogen bromide","Br",["HBr","hydrobromic acid"],["hydrohalogenation reagent"],["hbr","radical-hbr"]],

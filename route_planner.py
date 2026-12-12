@@ -95,8 +95,11 @@ def schematic(inputs, product):
 
 
 def possible(mol, partner, enabled, extra=None):
+    heteroatoms=[a.GetAtomicNum() for a in mol.GetAtoms() if a.GetAtomicNum()!=6]
     for group,rule,rxn in (extra or [])+RULES:
         if group["id"] not in enabled: continue
+        if group.get("singleHandle") and len(heteroatoms)!=1: continue
+        if group.get("organomagnesium") and sorted(heteroatoms) not in ([12,17],[12,35]): continue
         if group.get("monoalkene") or group["id"]=="hydroboration-oxidation":
             if any(a.GetAtomicNum()!=6 or a.GetFormalCharge() or a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
                 continue
