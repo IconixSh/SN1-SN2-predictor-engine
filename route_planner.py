@@ -22,6 +22,9 @@ NAMES.update({"ethanoic acid":"CC(=O)O", "ethanal":"CC=O", "propanone":"CC(=O)C"
               "ethyl acetate":"CCOC(=O)C", "2-bromopropane":"CC(Br)C", "1-bromopropane":"CCCBr"})
 NAMES.update({"bromobenzene":"Brc1ccccc1","phenylboronic acid":"OB(O)c1ccccc1",
               "biphenyl":"c1ccc(-c2ccccc2)cc1"})
+NAMES.update({"2-bromo-2,4-dimethylpentane":"CC(C)(Br)CC(C)C",
+              "2,4-dimethylpent-2-ene":"CC(C)=CC(C)C",
+              "2,4-dimethylpentan-3-ol":"CC(C)C(O)C(C)C"})
 DISPLAY = {Chem.CanonSmiles(smi):name for name,smi in NAMES.items()}
 MAX_VISITED = 500
 NAMES.update({"cyclohexanol":"OC1CCCCC1","cyclohexene":"C1=CCCCC1"})
@@ -31,7 +34,8 @@ def resolve(value):
     if not isinstance(value,str) or not 1<=len(value.strip())<=160:
         raise ValueError("Enter a name or SMILES of up to 160 characters for each molecule.")
     value=value.strip()
-    mol=resolve_structure(NAMES.get(value.lower(),value))
+    compact_name="".join(value.lower().split())
+    mol=resolve_structure(NAMES.get(value.lower(),NAMES.get(compact_name,value)))
     if len(Chem.GetMolFrags(mol))!=1:
         raise ValueError("Enter one connected molecule per field.")
     return mol
@@ -93,6 +97,11 @@ def schematic(inputs, product):
 def possible(mol, partner, enabled, extra=None):
     for group,rule,rxn in (extra or [])+RULES:
         if group["id"] not in enabled: continue
+        if group["id"]=="hydroboration-oxidation":
+            if any(a.GetAtomicNum()!=6 or a.GetFormalCharge() or a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
+                continue
+            if [b.GetBondType() for b in mol.GetBonds() if b.GetBondType()!=Chem.BondType.SINGLE]!=[Chem.BondType.DOUBLE]:
+                continue
         if rule.get("substrate") and Chem.MolToSmiles(mol)!=rule["substrate"]: continue
         if group["id"].startswith("library-donor-"):
             combinations=[(mol,group["donor"])]

@@ -5,6 +5,9 @@
     {"title":"Replace a primary alkyl halide with hydroxyl","smarts":"[C;X4;H2,H3:1][Cl,Br,I]>>[C:1]O","mechanism":"SN2"}]},
   {"id":"ethanolic-base","reagent":"Ethanolic potassium hydroxide","rules":[
     {"title":"Eliminate a β-hydrogen and halide","smarts":"[Cl,Br,I][C;X4:1]!@[C;X4;!H0:2]>>[C:1]=[C:2]","mechanism":"E2"}]},
+  {"id":"hydroboration-oxidation","reagent":"1. Borane in THF   2. Hydrogen peroxide and NaOH","rules":[
+    {"title":"Hydroboration–oxidation places OH on the less substituted alkene carbon","smarts":"[C;X3;H0,H1:1]=[CH2;X3:2]>>[C:1]-[C:2]O"},
+    {"title":"Hydroboration–oxidation places OH on the less substituted alkene carbon","smarts":"[C;X3;H0:1]=[CH;X3:2]>>[C:1]-[C:2]O"}]},
   {"id":"dmp","reagent":"Dess–Martin periodinane","rules":[
     {"title":"Oxidize an alcohol to a carbonyl","smarts":"[C;X4;H1,H2,H3:1][O;H1:2]>>[C:1]=[O:2]"}]},
   {"id":"borohydride","reagent":"Sodium borohydride, then protonation","rules":[
